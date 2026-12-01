@@ -7,16 +7,36 @@ Never write that an AI answer was used as is if we changed it.
 
 - **Date:** 2026-12-01 (TD7)
 - **Tool / model:** Claude Code — Claude Opus 5.5
-- **Exact prompt:** see [prompts/P1-planning.md](prompts/P1-planning.md) (paste the original text, unchanged)
+- **Exact prompt:** [prompts/P1-planning.md](prompts/P1-planning.md) (original text, unchanged)
 - **Technique from class:** structured prompt (role, context, constraints, expected output) + task decomposition into 10 deliverables (CM2, CM3)
 - **What we needed:** turn the Subject 4 brief into user stories, a decision table, an API contract, a split of work and a 4-session plan.
-- **Output excerpt:** _(to fill: e.g. the decision table)_
-- **How we checked it:** _(to fill: e.g. decision table compared with guide pp. 25-26)_
+- **Output excerpt:** a decision table ordering the checks — validate the hash before any RPC call,
+  `getChainId`, then `getTransactionReceipt` (status 0x1 → Confirmed Success, 0x0 → Confirmed Failure
+  with a fee "never 0"), then `getTransaction` only if the receipt is missing (`blockNumber` null →
+  Pending, set → Receipt unavailable, not found → Unknown), any connection error → Lookup failed.
+  Also: seven Given/When/Then stories, the `POST /api/inspect` contract (same JSON shape for every state,
+  big numbers as strings, 200 / 400 / 503), a minute-by-minute plan for TD7–TD10, a risk table, and
+  the P1/P2/P3 plan.
+- **How we checked it:**
+  - the assistant built the table from the guide (Subject 4, pp. 25-26); we then checked it against
+    the raw answers of our own Anvil node for success, revert, pending, unknown hash and stopped node
+    (see [prompts/P2.md](prompts/P2.md), "Evidence");
+  - the contract and the table by implementing them: 57 automated tests + 5 Anvil integration tests
+    pass, CI green.
 - **Kept / changed / rejected:**
-  - Kept: _(to fill)_
-  - Changed: _(to fill — the guide asks for at least one change to the AI draft, or why we kept it)_
-  - Rejected: _(to fill)_
+  - Kept: the seven-state decision table (later written to `docs/decision-table.md`), the API contract,
+    the three roles, the idea of a fake node so every state can be tested without Anvil.
+  - Changed: language and frontend were left open by the draft; we chose TypeScript run directly by
+    Node 24 and a plain HTML/JS frontend. During implementation, the pending case was produced with
+    `evm_setAutomine false` on the same node instead of a second `anvil --no-mining`, and the table
+    gained a second receipt read (race between the two calls) and the rule from P2-V2 for missing gas
+    fields.
+  - Rejected: React/Vite for the frontend (one screen, time better spent on tests); Sepolia was kept
+    optional and has not been tested.
 - **Team decisions after reading the draft:** TypeScript (run directly by Node 24), plain HTML/JS frontend, roles M1 Richard / M2 Oussama / M3 Clément.
+- **Deviation from our own prompt:** rule 10.1 asked "ne développe pas tout en une seule fois", yet we
+  later asked the assistant to generate all the files at once (see the next entry). The code was
+  then checked by tests, but it was not built step by step as planned.
 
 ## Code generation request (not one of P1-P3 yet — decide how to report it)
 
