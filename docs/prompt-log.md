@@ -59,14 +59,75 @@ Never write that an AI answer was used as is if we changed it.
   node tests through real viem, `npm run test:coverage`, `npm run package` (submission ZIP), GitHub Actions CI.
 - **Checked by the assistant:** 51 unit tests + 5 Anvil tests pass; coverage 95.6 % lines of backend/src;
   the ZIP was extracted with Windows Expand-Archive and `npm ci && npm test` passed inside it.
-  The CI workflow was only replayed locally step by step — it has not run on GitHub yet.
-- **Proposed but left to the team (real prompts):** a security finding found with P3 (no rate limit on
-  /api/inspect), and a V1 → V2 revision of P2.
+  The CI workflow first failed on GitHub (`foundryup` download error); after switching to a pinned
+  Foundry tarball checked by sha256, it runs green.
+- **Proposed but left to the team (real prompts):** a security review (done as P3) and a V1 → V2
+  revision of the decision table (done as P2).
 
-## P2 — Decision table then `inspect()` implementation (prompt chain)
+## P2 — Decision table (V1 → V2), then `inspect()` implementation (prompt chain)
 
-_(TD8 — keep V1 and V2 if the prompt is revised)_
+- **Date:** 2026-12-01 (TD8), each run in a new conversation
+- **Tool / model:** ChatGPT — GPT-6. Prompts drafted with Claude Code (Claude Opus 5.5) from our
+  observed node answers and team decisions, reviewed and sent to GPT-6 by the team.
+- **Exact prompts:** [prompts/P2.md](prompts/P2.md) (V1, V2 and chain step 2, unchanged)
+- **Technique from class:** V1 zero-shot; V2 structured prompt with task data (raw node answers) and
+  explicit constraints; then prompt chaining (table checked by the team → implementation prompt).
+- **What we needed:** a decision table for the seven states, then a check that this table is precise
+  enough to be implemented by someone else.
+- **Output excerpt:**
+  - V1: rules R1–R5, but no rule marks FAILED (contradicts its own section 3); invalid input, unknown
+    hash and node errors all end in UNKNOWN; hash checked with `is_address` (20 bytes).
+  - V2: 8 rows covering the seven states, receipt first then transaction only if the receipt is null,
+    fee on revert, plus a list of ambiguous rules (e.g. missing gas fields → keep the state, no fee).
+  - Chain step 2: a TypeScript `inspect()` with the right routing, but `bigint` returned where the
+    prompt asked for decimal strings.
+- **How we checked it:**
+  - V1 and V2 scored on the same six criteria, fixed before reading V2, against the raw answers of our
+    Anvil node: **V1 1/6 → V2 6/6**;
+  - V2 compared with our implementation: it missed the chain-ID check and the race between the two
+    calls (invisible to the grid);
+  - the generated `inspect()` type-checked and run against our 16 inspector tests
+    (`docs/prompts/p2-check/run.sh`): **8/16 pass, 4 type errors** — `JSON.stringify` would throw
+    on `bigint`, so every confirmed transaction would end in HTTP 500.
+- **Kept / changed / rejected:**
+  - Kept: V2's rule for a receipt without gas fields (adopted in `backend/src/inspector.ts`, commit
+    `3756c44`); V2's table as an independent cross-check; the routing of the generated code as
+    evidence only (no code copied).
+  - Changed: the prompt from V1 to V2 (task data, seven named states, explicit constraints — several
+    changes at once, so the gain cannot be attributed to one of them); V2's table before step 2
+    (row 0 chain-ID check, rows 7–9 receipt re-check).
+  - Rejected: V1's output entirely; V2's retry on Unknown (team decision: let Sam check the hash and
+    the network); the generated `inspect()` — our implementation stays.
+- **What we learned:** a fluent answer can contradict itself; a grid fixed in advance does not catch
+  omissions; one ignored instruction broke an otherwise correct function, and only the type checker
+  and the tests showed it.
 
 ## P3 — Verification & security review
 
-_(TD9)_
+- **Date:** 2026-12-01 (TD9), new conversation, no hint about the expected issue
+- **Tool / model:** ChatGPT — GPT-6
+- **Exact prompt:** [prompts/P3.md](prompts/P3.md) (unchanged; input = full `backend/src/server.ts`,
+  which contains no credential)
+- **Technique from class:** critique by the model (CM3 "critique and revision"), then independent
+  verification by our own measurement.
+- **What we needed:** one concrete security concern in the API, with a way to prove it and prove the fix.
+- **Output excerpt:** "Denial of Service (DoS) through unbounded concurrent RPC requests" — no rate
+  limit or concurrency control in `handleInspect()`; risk: exhausting the paid provider's quota;
+  safeguard: 10 requests per minute per IP, a global concurrency limit, HTTP 429, Redis for several
+  instances; check: 100 simultaneous `curl` with `"network":"ethereum"`.
+- **How we checked it:**
+  - the model's check would have proved nothing: `ethereum` is not in our allowlist, so all requests
+    get HTTP 400 before any RPC call;
+  - our own measurement, `scripts/burst.ts` (counting proxy between the API and Anvil), 100
+    concurrent requests: same hash → 2 calls (viem deduplicates identical requests); a random hash per
+    request → **201 calls, peak 94** concurrent;
+  - after the fix, same burst: **11 calls, peak 5**; `backend/test/rate-limit.test.ts` (6 tests),
+    full suite 57/57 pass.
+- **Kept / changed / rejected:**
+  - Kept: the diagnosis; 10 requests per minute per IP; a global concurrency limit (5, our number);
+    HTTP 429 with `Retry-After`.
+  - Changed: the test method (counting proxy + random hashes instead of one fixed hash on a network we
+    do not allow).
+  - Rejected: Redis — single instance, an in-memory limiter is enough.
+- **Limits recorded:** per-IP limit shares one address behind a reverse proxy (`X-Forwarded-For`
+  ignored on purpose); several IPs can still multiply the load; counters reset on restart.
