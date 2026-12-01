@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transaction Inspector</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="top">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>Transaction Inspector</h1>
+        <p class="subtitle">Check what happened to a DeFi transaction, straight from the node.</p>
+      </div>
+    </header>
+
+    <form id="inspect-form" class="card form" novalidate>
+      <div class="field">
+        <label for="network">Network</label>
+        <div class="select-wrap">
+          <select id="network" name="network" required>
+            <option value="">Loading networks…</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="label-row">
+          <label for="hash">Transaction hash</label>
+          <span id="hash-count" class="counter" aria-hidden="true">0 / 64</span>
+        </div>
+        <div class="input-wrap">
+          <input id="hash" name="hash" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="0x…" aria-describedby="hash-hint hash-error" required>
+          <button id="paste" type="button" class="ghost">Paste</button>
+        </div>
+        <p id="hash-hint" class="hint">0x followed by 64 hexadecimal characters (32 bytes).</p>
+        <p id="hash-error" class="field-error" hidden></p>
+      </div>
+
+      <button id="inspect" type="submit" class="primary">
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="button-label">Inspect transaction</span>
+      </button>
+    </form>
+
+    <section id="result" class="card result" aria-live="polite" hidden>
+      <div id="status" class="status">
+        <span id="status-icon" class="status-icon" aria-hidden="true"></span>
+        <div class="status-text">
+          <p id="badge" class="status-label"></p>
+          <p id="message" class="status-message"></p>
+        </div>
+      </div>
+
+      <ol id="steps" class="steps" hidden>
+        <li data-step="0"><span class="step-dot"></span><span class="step-name">Sent</span><span class="step-note"></span></li>
+        <li data-step="1"><span class="step-dot"></span><span class="step-name">In a block</span><span class="step-note"></span></li>
+        <li data-step="2"><span class="step-dot"></span><span class="step-name">Executed</span><span class="step-note"></span></li>
+      </ol>
+
+      <div id="fee" class="fee" hidden>
+        <p class="fee-title">Execution fee</p>
+        <p class="fee-value"><span id="fee-eth"></span> <span class="fee-unit">ETH</span></p>
+        <p id="fee-formula" class="fee-formula"></p>
+      </div>
+
+      <dl id="details" class="details"></dl>
+
+      <div class="result-footer">
+        <span id="checked-at" class="muted"></span>
+        <button id="retry" type="button" class="secondary" hidden>Retry</button>
+      </div>
+    </section>
+
+    <details class="card legend">
+      <summary>What do the results mean?</summary>
+      <ul>
+        <li><span class="tone tone-success"></span><strong>Confirmed Success</strong> — in a block, executed without error.</li>
+        <li><span class="tone tone-danger"></span><strong>Confirmed Failure</strong> — in a block, but execution reverted. The gas was still paid.</li>
+        <li><span class="tone tone-info"></span><strong>Pending</strong> — the node knows it, but it is not in a block yet.</li>
+        <li><span class="tone tone-warning"></span><strong>Receipt unavailable</strong> — in a block, but the node gave no receipt yet.</li>
+        <li><span class="tone tone-neutral"></span><strong>Unknown on this network</strong> — not found: check the hash and the network.</li>
+        <li><span class="tone tone-warning"></span><strong>Lookup failed</strong> — the node could not be reached.</li>
+        <li><span class="tone tone-danger"></span><strong>Invalid input</strong> — not a transaction hash.</li>
+      </ul>
+    </details>
+
+    <footer class="foot">Read-only: this tool only reads from the node. It never signs or sends a transaction.</footer>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
