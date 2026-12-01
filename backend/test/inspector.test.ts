@@ -113,11 +113,16 @@ test('a receipt with an unexpected status is not guessed -> lookup_failed', asyn
   assert.equal(result.state, 'lookup_failed');
 });
 
-test('a receipt without effectiveGasPrice (old node) gives lookup_failed, never a fake fee', async () => {
-  const receipt = { status: 'success', blockNumber: 3n, gasUsed: 21_000n, effectiveGasPrice: undefined };
+test('a receipt without effectiveGasPrice keeps its state but shows no fee (rule from P2-V2)', async () => {
+  const receipt = { status: 'reverted', blockNumber: 3n, gasUsed: 21_000n, effectiveGasPrice: undefined };
   const result = await inspect(fakeReader({ receipt: receipt as never }), ANVIL, HASH);
-  assert.equal(result.state, 'lookup_failed');
+  assert.equal(result.state, 'confirmed_failure');
+  assert.equal(result.blockNumber, '3');
+  assert.equal(result.gasUsed, '21000');
+  assert.equal(result.effectiveGasPriceWei, null);
   assert.equal(result.executionFeeWei, null);
+  assert.equal(result.executionFeeEth, null);
+  assert.match(result.message, /fee/);
 });
 
 test('the RPC URL from a viem error never appears in the response', async () => {

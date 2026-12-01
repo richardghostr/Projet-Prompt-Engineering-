@@ -34,6 +34,7 @@ export const MESSAGES = {
   unknown: 'Neither a receipt nor a transaction was found. Check the hash and the selected network.',
   lookup_failed: 'The node could not be reached or gave an unexpected answer. Retry.',
   wrong_chain: 'The node answered with an unexpected chain ID. Check the server configuration, then retry.',
+  fee_unavailable: 'The node did not return the gas data needed to compute the fee.',
 } as const;
 
 const RETRYABLE: Record<InspectState, boolean> = {
@@ -116,18 +117,26 @@ export async function inspect(
     if (!state) {
       return lookupFailed('receipt.status', new Error(`Unexpected receipt status: ${String(receipt.status)}`));
     }
+    const blockNumber = receipt.blockNumber.toString();
     try {
       // A reverted transaction still pays for the gas it used: same formula.
       const fee = computeExecutionFee(receipt.gasUsed, receipt.effectiveGasPrice);
       return makeResponse(state, MESSAGES[state], {
         ...id,
-        blockNumber: receipt.blockNumber.toString(),
+        blockNumber,
         gasUsed: receipt.gasUsed.toString(),
         effectiveGasPriceWei: receipt.effectiveGasPrice.toString(),
         ...fee,
       });
     } catch (error) {
-      return lookupFailed('computeExecutionFee', error);
+      // Rule adopted from P2-V2: the status is still reliable, but without
+      // gasUsed / effectiveGasPrice no fee is computed (and none is invented).
+      log('computeExecutionFee', error);
+      return makeResponse(state, `${MESSAGES[state]} ${MESSAGES.fee_unavailable}`, {
+        ...id,
+        blockNumber,
+        gasUsed: typeof receipt.gasUsed === 'bigint' ? receipt.gasUsed.toString() : null,
+      });
     }
   };
 
