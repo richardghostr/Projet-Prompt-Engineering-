@@ -2,10 +2,13 @@
 //
 //   dist/<Group>.zip
 //   └── <Group>/
-//       ├── <Group>_Report.pdf (or .docx)
-//       └── code.zip            runnable project + README, without node_modules or .env
+//       ├── <Group>_Report_EN.pdf   from report/report-en.pdf
+//       ├── <Group>_Report_FR.pdf   from report/report-fr.pdf
+//       └── code.zip                runnable project + README, without node_modules or .env
 //
-// Usage: npm run package -- --group GroupOrion --report path/to/report.pdf
+// Usage: npm run package                       (group Group07, both reports from report/)
+//        npm run package -- --group Other --report path/to/report.pdf   (one report instead)
+// The PDFs are built by `npm run report` (XeLaTeX); this script only packs them.
 // No dependency: the ZIP format is written by hand (deflate from node:zlib).
 import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
@@ -18,7 +21,17 @@ const ROOT = join(import.meta.dirname, '..');
 const INCLUDE = [
   'README.md', 'package.json', 'package-lock.json', 'tsconfig.json', '.env.example', '.gitignore',
   'backend', 'frontend', 'scripts', 'docs', '.github',
+  // report sources only (the PDFs go next to code.zip, not inside it)
+  'report/preamble.tex', 'report/workflow.tex', 'report/report-en.tex', 'report/report-fr.tex',
 ];
+
+const DEFAULT_GROUP = 'Group07';
+// Reports packed by default: [source PDF, suffix in the ZIP, LaTeX source used for the freshness check]
+const DEFAULT_REPORTS = [
+  ['report/report-en.pdf', '_EN', 'report/report-en.tex'],
+  ['report/report-fr.pdf', '_FR', 'report/report-fr.tex'],
+] as const;
+const REPORT_SOURCES = ['report/preamble.tex', 'report/workflow.tex'];
 // Never packaged, wherever they appear.
 const EXCLUDED_NAMES = new Set(['node_modules', '.env', '.git', 'dist', '.DS_Store']);
 
@@ -124,13 +137,27 @@ if (isMain) {
     options: { group: { type: 'string' }, report: { type: 'string' }, out: { type: 'string', default: 'dist' } },
   });
 
-  const group = values.group ?? fail('missing --group <Name> (letters, digits, - or _)');
+  const group = values.group ?? DEFAULT_GROUP;
   if (!/^[A-Za-z0-9_-]+$/.test(group)) fail('the group name may only contain letters, digits, - and _');
 
-  const report = values.report ?? fail('missing --report <path to the .pdf or .docx report>');
-  const reportExt = extname(report).toLowerCase();
-  if (!['.pdf', '.docx'].includes(reportExt)) fail('the report must be a .pdf or .docx file');
-  if (!existsSync(report)) fail(`report not found: ${report}`);
+  const reports: Entry[] = [];
+  if (values.report !== undefined) {
+    const report = values.report;
+    const reportExt = extname(report).toLowerCase();
+    if (!['.pdf', '.docx'].includes(reportExt)) fail('the report must be a .pdf or .docx file');
+    if (!existsSync(report)) fail(`report not found: ${report}`);
+    reports.push({ name: `${group}/${group}_Report${reportExt}`, data: readFileSync(report) });
+  } else {
+    for (const [pdf, suffix, tex] of DEFAULT_REPORTS) {
+      const path = join(ROOT, pdf);
+      if (!existsSync(path)) fail(`${pdf} not found: run \`npm run report\` first (needs XeLaTeX)`);
+      const built = statSync(path).mtimeMs;
+      const stale = [tex, ...REPORT_SOURCES].filter((src) => statSync(join(ROOT, src)).mtimeMs > built);
+      // only a warning: after a git clone, file dates do not reflect the build order
+      if (stale.length > 0) console.warn(`warning: ${pdf} is older than ${stale.join(', ')} — run \`npm run report\` if you changed the report`);
+      reports.push({ name: `${group}/${group}_Report${suffix}.pdf`, data: readFileSync(path) });
+    }
+  }
 
   // Guard: the example config must not carry a real endpoint or key.
   const example = readFileSync(join(ROOT, '.env.example'), 'utf8');
@@ -138,16 +165,14 @@ if (isMain) {
 
   const code = projectEntries('code');
   const codeZip = buildZip(code);
-  const outer = buildZip([
-    { name: `${group}/${group}_Report${reportExt}`, data: readFileSync(report) },
-    { name: `${group}/code.zip`, data: codeZip },
-  ]);
+  const outer = buildZip([...reports, { name: `${group}/code.zip`, data: codeZip }]);
 
   const outDir = resolve(ROOT, values.out);
   mkdirSync(outDir, { recursive: true });
   const target = join(outDir, `${group}.zip`);
   writeFileSync(target, outer);
 
+  for (const { name } of reports) console.log(`report: ${name}`);
   console.log(`code.zip: ${code.length} files, ${(codeZip.length / 1024).toFixed(1)} KiB`);
   console.log(`Written ${relative(ROOT, target)} (${(outer.length / 1024).toFixed(1)} KiB)`);
   console.log('Next: unzip it in an empty folder, follow the README, and check that npm test passes.');

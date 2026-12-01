@@ -82,11 +82,13 @@ GitHub Actions (`.github/workflows/ci.yml`) runs all of them, Anvil included, on
 ## Package the submission
 
 ```bash
-npm run package -- --group GroupOrion --report path/to/GroupOrion_Report.pdf
+npm run report    # builds report/report-en.pdf and report/report-fr.pdf (needs XeLaTeX)
+npm run package   # packs them into dist/Group07.zip
 ```
 
-Creates `dist/GroupOrion.zip` → `GroupOrion/` with the report and `code.zip`
-(sources, tests, docs, lock file, `.env.example`; no `node_modules`, no `.env`).
+Creates `dist/Group07.zip` → `Group07/` with `Group07_Report_EN.pdf`, `Group07_Report_FR.pdf`
+and `code.zip` (sources, tests, docs, report sources, lock file, `.env.example`; no `node_modules`,
+no `.env`). To pack a single other report instead: `npm run package -- --group Name --report file.pdf`.
 Then unzip it in an empty folder and run `npm ci && npm test` to check it reproduces.
 
 ## Demo scenarios
