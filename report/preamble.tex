@@ -1,0 +1,60 @@
+% Shared preamble for report-en.tex and report-fr.tex (compile with XeLaTeX).
+\usepackage{amsmath}
+\usepackage{fontspec}
+\setmainfont{Cambria}
+\setsansfont{Calibri}
+\setmonofont{Consolas}[Scale=0.88]
+
+\usepackage[a4paper,top=22mm,bottom=22mm,left=22mm,right=22mm,headheight=14pt]{geometry}
+\usepackage{xcolor}
+\usepackage{array,booktabs,tabularx,longtable}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{fvextra}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,calc,arrows.meta,babel}
+\PassOptionsToPackage{obeyspaces,spaces,hyphens}{url}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\sloppy
+
+% ---------- group information (edit here) ----------
+\newcommand{\GroupName}{[Group name]}
+
+\definecolor{accent}{HTML}{1F3A93}
+\definecolor{passgreen}{HTML}{1B7A3A}
+
+\setlist{itemsep=1pt,topsep=3pt,parsep=0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.25}
+
+\titleformat{\section}{\sffamily\Large\bfseries\color{accent}}{\thesection}{0.6em}{}[\vspace{-2pt}{\color{accent}\titlerule[0.8pt]}]
+\titleformat{\subsection}{\sffamily\large\bfseries\color{accent}}{\thesubsection}{0.5em}{}
+\titleformat{\subsubsection}{\sffamily\normalsize\bfseries}{\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{8pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily Subject 4 — DeFi Transaction Inspector}
+\fancyhead[R]{\small\sffamily \GroupName}
+\fancyfoot[C]{\small\sffamily \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% inline code: \code{eth_getTransactionReceipt}
+% (url-based so that long names can break after / _ . -)
+\DeclareUrlCommand\code{\urlstyle{tt}}
+\expandafter\def\expandafter\UrlBreaks\expandafter{\UrlBreaks\do\_\do\,}
+\newcommand{\pass}{\textcolor{passgreen}{\textbf{Pass}}}
+
+% exact prompts and outputs
+\DefineVerbatimEnvironment{prompt}{Verbatim}{breaklines,breakafter={,/:},fontsize=\footnotesize,
+  frame=leftline,framerule=1.5pt,rulecolor=\color{accent},framesep=3mm,xleftmargin=2mm}
+\DefineVerbatimEnvironment{answer}{Verbatim}{breaklines,breakafter={,/:},fontsize=\footnotesize,
+  frame=leftline,framerule=1.5pt,rulecolor=\color{gray},framesep=3mm,xleftmargin=2mm}
+
+% a labelled box for prompt metadata
+\newenvironment{facts}{\tabularx{\linewidth}{@{}>{\bfseries\raggedright}p{34mm}>{\raggedright\arraybackslash}X@{}}}{\endtabularx}

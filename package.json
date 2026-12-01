@@ -14,7 +14,8 @@
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"backend/src/**\" \"backend/test/**/*.test.ts\"",
     "package": "node scripts/package.ts",
     "measure:burst": "node scripts/burst.ts --hashes random",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "report": "latexmk -xelatex -cd -interaction=nonstopmode report/report-en.tex report/report-fr.tex"
   },
   "dependencies": {
     "viem": "^2.58.8"

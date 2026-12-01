@@ -1,0 +1,50 @@
+% Feature workflow of POST /api/inspect. Labels (\L...) are defined in each report file.
+\begin{tikzpicture}[
+  >=Stealth, font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=2.5pt},
+  stp/.style={box, draw=accent, fill=accent!7, minimum width=52mm},
+  okb/.style={box, draw=green!45!black, fill=green!8, text width=38mm},
+  warnb/.style={box, draw=orange!85!black, fill=orange!10, text width=38mm},
+  badb/.style={box, draw=red!70!black, fill=red!7, text width=26mm},
+  greyb/.style={box, draw=gray, fill=gray!10, text width=38mm},
+  pendb/.style={box, draw=accent, fill=accent!7, text width=38mm},
+  lab/.style={font=\scriptsize, fill=white, inner sep=1pt, align=center},
+  arr/.style={->, draw=black!65}]
+
+  \node[box, draw=gray, fill=gray!10, minimum width=52mm] (post) {\code{POST /api/inspect {network, hash}}};
+  \node[stp, below=7mm of post] (s1) {1 · \LValidate};
+  \node[stp, below=9mm of s1] (s2) {2 · \code{eth_chainId}};
+  \node[stp, below=9mm of s2] (s3) {3 · \code{eth_getTransactionReceipt}};
+  \node[stp, below=16mm of s3] (s4) {4 · \code{eth_getTransactionByHash}};
+  \node[stp, below=16mm of s4] (s5) {5 · \code{eth_getTransactionReceipt}\\\LAgain};
+
+  \draw[arr] (post) -- (s1);
+  \draw[arr] (s1) -- node[lab, right=1mm] {\Lvalid} (s2);
+  \draw[arr] (s2) -- node[lab, right=1mm] {\Lok} (s3);
+  \draw[arr] (s3) -- node[lab, right=1mm] {\Lnoreceipt} (s4);
+  \draw[arr] (s4) -- node[lab, right=1mm] {\Lblock} (s5);
+
+  % right column
+  \node[badb, right=16mm of s1] (inv) {Invalid input\\HTTP 400};
+  \draw[arr] (s1) -- node[lab, above] {\Lfails} (inv);
+  \coordinate (lfa) at ($(s2.north east)+(16mm,0)$);
+  \coordinate (lfb) at ($(s5.south east)+(43mm,0)$);
+  \node[draw=orange!85!black, fill=orange!10, rounded corners=2pt, fit=(lfa)(lfb), inner sep=0pt] (lf) {};
+  \node[align=center] at (lf.center) {\textbf{Lookup failed}\\HTTP 503\\Retry};
+  \draw[arr] (s2.east) -- node[lab, above] {\Lwrong} (s2.east -| lf.west);
+  \foreach \s in {s3,s4,s5} { \draw[arr] (\s.east) -- node[lab, above] {\Lerror} (\s.east -| lf.west); }
+
+  % left column
+  \node[okb, left=16mm of s3] (conf) {Confirmed Success (\code{0x1})\\\LOr{} Failure (\code{0x0}) + \LFee};
+  \draw[arr] (s3.west) -- node[lab, above] {\Lreceipt} (conf.east);
+
+  \node[greyb, left=16mm of s4, yshift=5.5mm] (unk) {Unknown on this network};
+  \node[pendb, left=16mm of s4, yshift=-5.5mm] (pend) {Pending · Refresh};
+  \draw[arr] ([yshift=1.5mm]s4.west) -- node[lab, above] {\code{null}} (unk.east);
+  \draw[arr] ([yshift=-1.5mm]s4.west) -- node[lab, below] {\Lnoblock} (pend.east);
+
+  \node[okb, left=16mm of s5, yshift=6mm] (conf2) {Success / Failure + \LFee};
+  \node[warnb, left=16mm of s5, yshift=-6mm] (unav) {Receipt unavailable · Retry};
+  \draw[arr] ([yshift=1.5mm]s5.west) -- node[lab, above] {\Lnow} (conf2.east);
+  \draw[arr] ([yshift=-1.5mm]s5.west) -- node[lab, below] {\Lstill} (unav.east);
+\end{tikzpicture}

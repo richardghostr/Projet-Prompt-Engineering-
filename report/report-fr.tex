@@ -1,0 +1,618 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[french]{babel}
+\input{preamble}
+\fancyhead[L]{\small\sffamily Sujet 4 — DeFi Transaction Inspector}
+
+% libellés du schéma
+\newcommand{\LValidate}{Valider réseau + hash}
+\newcommand{\LAgain}{(nouvelle lecture)}
+\newcommand{\Lvalid}{valide → 1er appel RPC}
+\newcommand{\Lok}{chain ID correct}
+\newcommand{\Lnoreceipt}{pas de receipt}
+\newcommand{\Lblock}{dans un bloc}
+\newcommand{\Lfails}{échec}
+\newcommand{\Lwrong}{erreur /\\ mauvaise chaîne}
+\newcommand{\Lerror}{erreur}
+\newcommand{\Lreceipt}{receipt}
+\newcommand{\Lnoblock}{sans bloc}
+\newcommand{\Lnow}{trouvé}
+\newcommand{\Lstill}{toujours \code{null}}
+\newcommand{\LOr}{ou}
+\newcommand{\LFee}{frais}
+
+\hypersetup{pdftitle={DeFi Transaction Inspector — Rapport de groupe},pdfauthor={Richard, Oussama, Clément}}
+
+\begin{document}
+
+% ======================= couverture =======================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \vspace*{40mm}
+  {\sffamily\color{accent}\large ESILV · Prompt Engineering · TD7–TD10 · Sujet 4\par}
+  \vspace{6mm}
+  {\sffamily\bfseries\fontsize{30}{34}\selectfont DeFi Transaction Inspector\par}
+  \vspace{4mm}
+  {\sffamily\Large Rapport de projet de groupe\par}
+  \vspace{18mm}
+  \begin{tabular}{@{}ll@{}}
+    \textbf{Groupe} & \GroupName \\
+    \textbf{M1 — blockchain / RPC} & Richard \\
+    \textbf{M2 — validation, tests, sécurité} & Oussama \\
+    \textbf{M3 — frontend, documentation} & Clément \\
+    \textbf{Date} & décembre 2026 \\
+    \textbf{Dépôt} & {\small\url{https://github.com/richardghostr/Projet-Prompt-Engineering-}} \\
+  \end{tabular}
+  \vfill
+  {\small Une application web qui prend un réseau et un hash de transaction, interroge le nœud et répond
+  par l'un des sept états : Pending, Confirmed Success, Confirmed Failure, Receipt unavailable,
+  Unknown on this network, Lookup failed, Invalid input. Les prompts retenus sont notés P1, P2 et P3
+  et cités une seule fois, en section~\ref{sec:prompts} et en annexe. Les noms d'états, les messages
+  de l'application et les prompts envoyés aux modèles sont laissés en anglais, tels quels.\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ======================= 1 =======================
+\section{Plan du projet}
+
+\subsection{Objectif et périmètre}
+Avoir le hash d'une transaction ne dit pas si elle a été minée, ni si elle a réussi. Notre objectif :
+une petite application web dans laquelle Sam choisit un réseau, colle un hash et obtient une réponse
+claire parmi sept états, avec le numéro de bloc et les frais d'exécution quand la transaction est
+dans un bloc. Les frais sont calculés à partir du receipt :
+\[
+\text{executionFeeWei} = \text{gasUsed} \times \text{effectiveGasPrice},\qquad
+\text{executionFeeETH} = \text{executionFeeWei} / 10^{18}.
+\]
+
+\textbf{Dans le périmètre :} un nœud Anvil local (chaîne 31337) comme réseau principal, un réseau
+Sepolia optionnel (11155111) configuré uniquement côté serveur, un seul endpoint
+\code{POST /api/inspect}, un frontend d'une page, des tests automatisés avec \code{node --test}.
+\textbf{Hors périmètre :} wallets, envoi de transactions depuis l'application, déploiement d'un
+contrat (le projet ne fait que lire le nœud).
+
+\subsection{Responsabilités et dépendances}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Membre} & \textbf{Responsabilité} & \textbf{Fichiers principaux} \\
+\midrule
+M1 — Richard & Blockchain et RPC : liste des réseaux autorisés, clients viem, table de décision, fixtures Anvil & \code{networks.ts}, \code{rpc.ts}, \code{inspector.ts}, \code{scripts/fixtures.sh} \\
+M2 — Oussama & Validation, tests et sécurité : format du hash, calcul des frais, suites de tests, revue de sécurité & \code{validation.ts}, \code{fees.ts}, \code{rate-limit.ts}, \code{backend/test/} \\
+M3 — Clément & Frontend et documentation : la page, ses états, README, tableau de recette & \code{frontend/}, \code{README.md}, \code{docs/} \\
+\bottomrule
+\end{tabularx}
+
+\textbf{Dépendances.} Le contrat d'API (\code{backend/src/types.ts} : une seule forme de JSON pour
+tous les états, grands nombres en chaînes décimales) vient en premier, car le frontend et les tests
+sont écrits à partir de lui. La table de décision précède \code{inspector.ts}. Les fixtures Anvil
+précèdent les tests de recette, qui ont besoin de vraies transactions réussies, revertées et en attente.
+
+\subsection{Jalons}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Séance} & \textbf{Jalon prévu} \\
+\midrule
+TD7 & Plan (P1), contrat d'API, table de décision, Anvil lancé avec les fixtures de démo \\
+TD8 & Table de décision confrontée aux vraies réponses du nœud (P2, V1 → V2), implémentation de \code{inspect()} \\
+TD9 & Revue de sécurité (P3) avec une vérification mesurée, tests sur trois niveaux \\
+TD10 & Tests de recette avec résultats observés, README, rapport, ZIP de rendu \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Utilisation du prompt de planification (P1)}
+Le plan vient de \textbf{P1}, un prompt structuré (rôle, contexte, contraintes, sortie attendue) qui
+découpe le sujet en dix livrables (section~\ref{sec:p1} ; texte exact en annexe~\ref{app:p1}). Ce que
+nous avons gardé et modifié :
+\begin{itemize}
+  \item \textbf{Gardé :} la table de décision à sept états, le contrat d'API, les trois rôles, et
+  l'idée d'un faux nœud pour tester chaque état sans Anvil.
+  \item \textbf{Modifié :} l'ébauche laissait ouverts le langage et le frontend ; nous avons choisi
+  TypeScript exécuté directement par Node~24 et du HTML/JS simple (React/Vite écarté : un seul écran,
+  du temps mieux utilisé pour les tests). Le cas Pending a été produit avec
+  \code{evm_setAutomine false} sur le même nœud au lieu d'un second \code{anvil --no-mining}, pour
+  qu'un seul terminal suffise pendant la démo.
+  \item \textbf{Écart par rapport à notre propre plan :} P1 demandait de ne pas tout développer d'un
+  coup, mais nous avons ensuite demandé à l'assistant de générer tous les fichiers en une seule
+  requête. Le code a ensuite été vérifié par les tests, mais il n'a pas été construit étape par
+  étape comme prévu (voir section~\ref{sec:impl}).
+\end{itemize}
+
+% ======================= 2 =======================
+\section{User stories}
+
+\subsection*{Parcours principal — inspecter une transaction confirmée}
+\begin{itemize}
+  \item \textbf{Étant donné} un nœud Anvil local (chaîne 31337) et le hash d'un transfert qui a
+  utilisé 21\,000 gas à 2 gwei,
+  \item \textbf{quand} Sam choisit « Anvil (local) », colle le hash et clique sur \emph{Inspect},
+  \item \textbf{alors} la page affiche \emph{Confirmed Success}, le numéro de bloc et les frais
+  \textbf{0,000042 ETH} (42\,000\,000\,000\,000 wei), à partir d'une seule réponse HTTP 200.
+\end{itemize}
+Mesuré par les lignes de recette A1 et A3 (observé : bloc \#1, 0.000042 ETH). Le même parcours sur
+un appel reverté doit afficher \emph{Confirmed Failure} avec des frais \textbf{supérieurs à 0}, égaux
+à \code{gasUsed} × \code{effectiveGasPrice} du receipt (ligne A2).
+
+\subsection*{Scénario de reprise — le nœud est injoignable}
+\begin{itemize}
+  \item \textbf{Étant donné} que le nœud Anvil est arrêté,
+  \item \textbf{quand} Sam inspecte un hash bien formé,
+  \item \textbf{alors} la page affiche \emph{Lookup failed} avec un bouton \emph{Retry}, l'API
+  répond HTTP 503 avec \code{retryable: true}, et la réponse ne contient aucune URL RPC ;
+  \item \textbf{quand} le nœud est relancé et que Sam clique sur \emph{Retry},
+  \item \textbf{alors} la même requête atteint le nœud et renvoie un état classé avec HTTP 200.
+\end{itemize}
+Mesuré par la ligne de recette A7 et le contrôle de sécurité S1. Deux autres reprises sont couvertes
+dans le tableau de recette : \emph{Pending} puis \emph{Refresh} une fois un bloc miné (A4), et un hash
+mal formé refusé avec une explication avant tout appel au nœud (A6).
+
+% ======================= 3 =======================
+\section{Workflow de la fonctionnalité}
+
+La figure~\ref{fig:flow} montre le traitement d'une requête. Le nœud est seulement lu : aucun contrat
+n'est déployé. Chaque appel JSON-RPC passe par viem avec un délai de 5\,s et sans nouvel essai
+automatique, pour que \emph{Lookup failed} apparaisse vite et que l'utilisateur décide quand réessayer.
+
+\begin{figure}[h]
+  \centering
+  \input{workflow}
+  \caption{\texttt{POST /api/inspect} : endpoint, appels RPC, décisions et chemins de reprise. Retry
+  et Refresh renvoient la même requête.}
+  \label{fig:flow}
+\end{figure}
+
+\textbf{Méthodes utilisées et preuves renvoyées.}
+\code{eth_chainId} vérifie que le nœud est sur la chaîne attendue.
+\code{eth_getTransactionReceipt} renvoie \code{status}, \code{blockNumber}, \code{gasUsed} et
+\code{effectiveGasPrice}. \code{eth_getTransactionByHash} n'est appelé que si le receipt manque, et
+son \code{blockNumber} sépare \emph{Pending} (\code{null}) d'une transaction minée. viem transforme
+une réponse \code{null} en \code{TransactionReceiptNotFoundError} ou \code{TransactionNotFoundError} ;
+ces cas sont traités à part des erreurs de connexion.
+
+\textbf{Comment P2 a modifié ce workflow.} La table comparée à la réponse du modèle dans P2 a conduit
+à trois changements, visibles sur la figure : l'étape~2 (vérification du chain ID) et l'étape~5
+(seconde lecture du receipt, pour une transaction minée entre les étapes 3 et 4) ont été ajoutées par
+nous, car le modèle les avait oubliées ; et la règle « receipt trouvé mais \code{gasUsed} ou
+\code{effectiveGasPrice} absent → garder l'état succès/échec sans afficher de frais » vient de la
+réponse du modèle (section~\ref{sec:p2}).
+
+% ======================= 4 =======================
+\section{Implémentation}\label{sec:impl}
+
+\subsection{Stack et versions}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Exécution & Node.js 24.11.1, TypeScript 5.9.3 exécuté directement par Node (type stripping, pas de build) \\
+Accès blockchain & viem 2.58.8 (\code{createPublicClient}, transport HTTP) \\
+Chaîne locale & Foundry 1.10.1 (Anvil, cast), chain ID 31337 ; Sepolia optionnel, \textbf{non testé} \\
+Frontend & HTML, CSS et JavaScript simples, servis par le même serveur Node \\
+Tests & \code{node --test}, couverture avec \code{--experimental-test-coverage} ; CI GitHub Actions \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Réseau, hash et preuves issues du receipt}
+Aucun contrat n'est déployé ni réutilisé : tout vient du nœud. Réponses brutes observées sur notre
+nœud Anvil (ce sont aussi les données fournies au modèle dans P2) :
+
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+\textbf{Cas} & \textbf{Hash} & \textbf{\code{eth_getTransactionReceipt}} & \textbf{\code{eth_getTransactionByHash}} \\
+\midrule
+Succès & \code{0xb575…ee54} & \code{status 0x1}, bloc \code{0x1}, gasUsed \code{0x5208}, effectiveGasPrice \code{0x77359400} & blockNumber \code{0x1} \\
+Revert & \code{0xc39e…2a21} & \code{status 0x0}, bloc \code{0x3}, gasUsed \code{0x520e}, effectiveGasPrice \code{0x6945abdd} & blockNumber \code{0x3} \\
+En attente & \code{0x8cd5…0ad3} & \code{null} & blockNumber \code{null} \\
+Jamais envoyé & \code{0x556b…3f5e} & \code{null} & \code{null} \\
+Nœud arrêté & – & \code{tcp connect error … (os error 10061)} & idem \\
+\bottomrule
+\end{tabularx}}
+
+Pour l'appel reverté : \code{0x520e} = 21\,006 gas et \code{0x6945abdd} = 1\,766\,173\,661 wei,
+donc les frais valent 37\,100\,243\,922\,966 wei = 0,000037100243922966 ETH, ce qu'affiche
+l'application (ligne A2). L'API les renvoie en chaînes décimales, jamais en nombres JSON :
+\begin{answer}
+{ "state": "confirmed_failure", "label": "Confirmed Failure",
+  "network": { "id": "anvil", "name": "Anvil (local)", "chainId": 31337 },
+  "hash": "0xc39e…2a21", "blockNumber": "3", "gasUsed": "21006",
+  "effectiveGasPriceWei": "1766173661", "executionFeeWei": "37100243922966",
+  "executionFeeEth": "0.000037100243922966", "retryable": false,
+  "message": "Transaction included but execution reverted. The gas used was still paid." }
+\end{answer}
+
+\subsection{Structure du code}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+\code{types.ts} & contrat d'API partagé par le backend et le frontend (sept états, une forme de réponse) \\
+\code{networks.ts} & liste autorisée : \code{anvil} toujours, \code{sepolia} seulement si son URL est configurée ; les URL RPC ne quittent jamais le serveur \\
+\code{validation.ts} & réseau et hash (\code{^0x[0-9a-fA-F]{64}$}) vérifiés avant tout appel RPC, avec un message précis \\
+\code{fees.ts} & \code{gasUsed × effectiveGasPrice} en BigInt, converti avec \code{formatEther} \\
+\code{inspector.ts} & la table de décision de la figure~\ref{fig:flow} \\
+\code{rate-limit.ts} & limite par client et sur les inspections en parallèle (ajoutée après P3) \\
+\code{server.ts} & serveur HTTP : \code{POST /api/inspect}, \code{GET /api/networks}, liste fixe de fichiers statiques \\
+\bottomrule
+\end{tabularx}
+
+Mesures de sécurité présentes dès le départ : liste de réseaux autorisés (aucune URL acceptée depuis
+le client), messages d'erreur fixes (un message d'erreur viem contient l'URL RPC, et l'URL d'un
+fournisseur contient une clé d'API), corps JSON uniquement et limités à 4~Ko, liste fixe de trois
+fichiers statiques, et Content Security Policy \code{default-src 'self'}. Le frontend écrit les
+résultats uniquement avec \code{textContent}.
+
+\subsection{Comment le code a été produit}
+La plus grande partie du code a été générée par Claude Code (Claude Opus 5.5) à partir du plan
+validé après P1, en une seule requête (« finis de générer tous les fichiers du projet »). Nous avons
+ensuite lancé le vérificateur de types, les tests, et les sept états via la vraie API sur Anvil. Une
+valeur attendue écrite par l'assistant était fausse (le test des gros frais attendait 26 chiffres ;
+le produit exact en a 23) : le code était juste, c'est la valeur du test qui a été corrigée. Dans P2,
+nous avons aussi demandé à GPT-6 d'implémenter \code{inspect()} à partir de notre table vérifiée, pour
+tester si elle était assez précise ; nous avons gardé notre propre implémentation
+(section~\ref{sec:p2}).
+
+% ======================= 5 =======================
+\section{Prompts et sécurité}\label{sec:prompts}
+
+Nous avons retenu trois prompts : P1 (planification), P2 (table de décision, révisée de V1 à V2,
+puis enchaînée vers un prompt d'implémentation) et P3 (revue de sécurité). Le journal complet est
+dans \code{docs/prompt-log.md}.
+
+\subsection{P1 — Planification du projet}\label{sec:p1}
+\begin{facts}
+Outil / modèle & Claude Code — Claude Opus 5.5, premier message de la conversation du projet \\
+Tâche & transformer le sujet 4 en user stories, table de décision, contrat d'API, répartition du travail et plan sur quatre séances \\
+Stratégie & prompt structuré (rôle, contexte, contraintes, sortie attendue) et décomposition en dix livrables \\
+Prompt exact & annexe~\ref{app:p1} (inchangé) \\
+\end{facts}
+
+\textbf{Extrait de la sortie.} Une table de décision qui ordonne les vérifications : valider le hash
+avant tout appel RPC, \code{getChainId}, puis \code{getTransactionReceipt} (status \code{0x1} →
+Confirmed Success, \code{0x0} → Confirmed Failure avec des frais « jamais à 0 »), puis
+\code{getTransaction} seulement si le receipt manque (\code{blockNumber} null → Pending, renseigné →
+Receipt unavailable, introuvable → Unknown), toute erreur de connexion → Lookup failed. Aussi : sept
+stories Given/When/Then, le contrat \code{POST /api/inspect} (même forme JSON pour tous les états,
+grands nombres en chaînes, HTTP 200/400/503), un plan TD7–TD10 et un tableau des risques.
+
+\textbf{Vérification.} La table a été confrontée aux réponses brutes de notre nœud Anvil pour le
+succès, le revert, l'attente, le hash inconnu et le nœud arrêté (tableau de la section~\ref{sec:impl}),
+et le contrat en l'implémentant : 57 tests automatisés et 5 tests d'intégration Anvil passent.
+
+\textbf{Effet.} Ce qui a été gardé et modifié est listé en section~1.4. Pourquoi cette stratégie
+convenait : le sujet comportait beaucoup de contraintes (sept états, règles de sécurité, livrables
+par séance), et un prompt structuré permettait de toutes les poser d'un coup et d'obtenir chaque
+livrable dans une ébauche cohérente.
+
+\subsection{P2 — Table de décision, V1 → V2, puis implémentation (chaîne de prompts)}\label{sec:p2}
+\begin{facts}
+Outil / modèle & ChatGPT — GPT-6, une nouvelle conversation à chaque essai \\
+Tâche & une table de décision pour les sept états, puis vérifier qu'elle est assez précise pour être implémentée \\
+Stratégie & V1 zero-shot ; V2 prompt structuré avec données de la tâche (réponses brutes du nœud) et contraintes explicites ; puis chaînage de prompts (table vérifiée par l'équipe → prompt d'implémentation) \\
+Rédaction des prompts & rédigés avec Claude Code à partir de nos réponses du nœud et de nos décisions, relus et envoyés par l'équipe \\
+\end{facts}
+
+\subsubsection*{V1 — prompt exact}
+\begin{prompt}
+Write a decision table for a web app that tells a user whether an Ethereum
+transaction is pending, successful, failed or unknown, given its hash.
+\end{prompt}
+\textbf{Extrait de la sortie.} Règles R1–R5 avec les actions SUCCESSFUL / FAILED / PENDING / UNKNOWN ;
+hash mal formé et hash absent → UNKNOWN ; l'action « Display FAILED » n'est cochée par aucune règle,
+alors que la section~3 de la même réponse dit « a transaction that has been mined with status = 0 is
+FAILED ». Le code Python valide avec \code{web3.is_address(tx_hash)} (une vérification d'adresse de
+20 octets).
+
+\subsubsection*{V2 — prompt exact}
+\begin{prompt}
+Context: we build a DeFi transaction inspector (Node.js + viem) that reads an
+Ethereum-compatible node through JSON-RPC. The user selects a network and pastes
+a transaction hash.
+
+Task: write a decision table that classifies the hash into exactly these states:
+Pending, Confirmed Success, Confirmed Failure, Receipt unavailable,
+Unknown on this network, Lookup failed, Invalid input.
+
+Data — raw answers we observed on a local Anvil node (chain 31337):
+1. Successful transfer 0xb575…ee54
+   eth_getTransactionReceipt -> {"status":"0x1","blockNumber":"0x1","gasUsed":"0x5208","effectiveGasPrice":"0x77359400", ...}
+   eth_getTransactionByHash  -> "blockNumber":"0x1"
+2. Call to a contract that always reverts 0xc39e…2a21
+   eth_getTransactionReceipt -> {"status":"0x0","blockNumber":"0x3","gasUsed":"0x520e","effectiveGasPrice":"0x6945abdd", ...}
+   eth_getTransactionByHash  -> "blockNumber":"0x3"
+3. Transaction sent while mining was paused 0x8cd5…0ad3
+   eth_getTransactionReceipt -> null
+   eth_getTransactionByHash  -> "blockNumber":null
+4. Well-formed hash never sent 0x556b…3f5e
+   eth_getTransactionReceipt -> null
+   eth_getTransactionByHash  -> null
+5. Node stopped
+   any call -> "tcp connect error: connection refused (os error 10061)"
+
+Constraints:
+- Validate the hash format (0x + 64 hex) before any RPC call.
+- A connection error must never be reported as "Unknown on this network".
+- A transaction included in a block but reverted still paid a fee:
+  fee = gasUsed * effectiveGasPrice from the receipt.
+- Do not invent a status or a fee when the receipt is missing.
+
+Output format: one Markdown table with columns
+Step | RPC call | Condition on the answer | State | Fee shown? | Retry offered?
+Then list any rule you consider ambiguous.
+\end{prompt}
+\textbf{Ce qui a changé et pourquoi :} les réponses observées du nœud ont été ajoutées comme données
+(V1 ne leur correspondait pas), les sept états ont été nommés (V1 fusionnait trois situations en
+UNKNOWN), et des contraintes explicites ont été ajoutées pour les erreurs réseau, les receipts
+manquants et les frais. Plusieurs choses ont changé en même temps : le gain ne peut donc pas être
+attribué à un seul changement.
+
+\textbf{Extrait de la sortie V2.} Huit lignes : regex du hash → Invalid input (aucun appel RPC) ;
+erreur de connexion → Lookup failed ; status \code{0x1} / \code{0x0} → Confirmed Success / Failure
+avec \code{gasUsed × effectiveGasPrice} ; receipt null et transaction sans bloc → Pending ; les deux
+null → Unknown (retry : oui) ; transaction avec bloc → Receipt unavailable. Listé comme ambigu :
+« If gasUsed or effectiveGasPrice is missing or invalid, do not display a calculated fee. The
+transaction can still be classified using its valid receipt status and block number. »
+
+\textbf{Vérification — mêmes six critères pour V1 et V2, fixés avant de lire V2.}
+
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X c c >{\raggedright\arraybackslash}p{62mm}@{}}
+\toprule
+\textbf{Critère} & \textbf{V1} & \textbf{V2} & \textbf{Preuve pour V2} \\
+\midrule
+Nœud injoignable ≠ hash inconnu & Échec & OK & lignes Lookup failed séparées \\
+Dans un bloc mais sans receipt & Échec & OK & ligne Receipt unavailable, « do not infer success or failure » \\
+Frais affichés pour une transaction revertée & Échec & OK & ligne status \code{0x0} avec frais \\
+Format du hash vérifié avant tout appel RPC & Échec & OK & ligne regex, « RPC call: None » \\
+Ordre des appels RPC indiqué & OK & OK & receipt d'abord, transaction seulement si le receipt est null \\
+Conditions conformes aux réponses observées & Échec & OK & chacun des cinq cas observés tombe sur la bonne ligne \\
+\midrule
+\textbf{Score} & \textbf{1/6} & \textbf{6/6} & \\
+\bottomrule
+\end{tabularx}}
+
+Comparée à notre implémentation, V2 oubliait encore deux cas que la grille ne pouvait pas révéler :
+un nœud sur la mauvaise chaîne, et une transaction minée entre la lecture du receipt et celle de la
+transaction (V2 aurait répondu Receipt unavailable). Les erreurs par omission ne sont apparues qu'en
+comparant avec une autre référence : nos tests.
+
+\textbf{Étape 2 de la chaîne.} Nous avons envoyé la table corrigée par l'équipe (lignes 0 à 9) avec
+nos types et fonctions utilitaires, en demandant à GPT-6 d'implémenter \code{inspect()} (prompt exact
+en annexe~\ref{app:p2}). Nous avons vérifié les types de sa fonction et lancé nos 16 tests de
+l'inspecteur dessus, sans les modifier : \textbf{8/16 passent, 4 erreurs de type}. Le routage était
+juste (ordre des appels, chain ID, erreur de connexion vs introuvable, pending vs unknown, seconde
+lecture du receipt), mais la fonction renvoyait des \code{bigint} là où le prompt demandait des
+chaînes décimales. Dans notre serveur, \code{JSON.stringify} aurait planté sur chaque transaction
+confirmée (HTTP 500). À la lecture, le code paraît correct ; le vérificateur de types et les tests
+l'ont détecté en quelques secondes.
+
+\textbf{Effet sur l'application.}
+\begin{itemize}
+  \item \textbf{Gardé :} la règle de V2 pour un receipt sans champs de gas, adoptée dans
+  \code{inspector.ts} avec son test (commit \code{3756c44}) ; la table V2 comme vérification
+  indépendante de la nôtre.
+  \item \textbf{Modifié :} le prompt de V1 à V2 ; la table V2 avant l'étape~2 (ligne chain ID,
+  lignes de re-lecture du receipt) ; le « retry sur Unknown » de V2 remplacé par aucun retry, car le
+  guide demande de laisser Sam vérifier le hash et le réseau.
+  \item \textbf{Rejeté :} la sortie de V1 en entier ; le \code{inspect()} généré (notre
+  implémentation reste, aucun code copié).
+\end{itemize}
+
+\subsection{P3 — Revue de sécurité}\label{sec:p3}
+\begin{facts}
+Outil / modèle & ChatGPT — GPT-6, nouvelle conversation, aucun indice sur le problème attendu \\
+Tâche & trouver un problème de sécurité dans l'API, avec une vérification qui le prouve puis prouve la correction \\
+Stratégie & critique par le modèle (« critique and revision »), puis vérification indépendante par notre propre mesure \\
+Entrée & le fichier complet \code{backend/src/server.ts}, qui ne contient aucun secret (les URL RPC sont dans \code{.env}) \\
+\end{facts}
+\begin{prompt}
+You are reviewing the security of a small Node.js API. It exposes
+POST /api/inspect, which validates a transaction hash and then makes up to
+four JSON-RPC calls to a blockchain node. In production the node URL contains
+a paid provider API key (kept server-side).
+
+Identify ONE security concern in the code below. For it:
+1. point to the exact line or step,
+2. explain the concrete risk,
+3. suggest a safeguard,
+4. propose a check we can run to prove the problem and then prove the fix.
+If you think the code has no real issue, say so and explain why.
+
+[full content of backend/src/server.ts]
+\end{prompt}
+
+\textbf{Affirmation du modèle (extrait).} « Denial of Service (DoS) through unbounded concurrent RPC
+requests » à la ligne \code{const result = await inspect(reader, …)} de \code{handleInspect()} :
+« there is no rate limiting or concurrency control ». Risque : épuiser le quota du fournisseur, coûts
+imprévus, requêtes légitimes en échec. Protection : « a maximum of 10 inspection requests per minute
+per IP », « a global concurrency limit », HTTP 429, Redis pour plusieurs instances. Vérification :
+100 requêtes \code{curl} simultanées avec \code{{"network":"ethereum","hash":"VALID_TRANSACTION_HASH"}}.
+
+\textbf{Preuves.} La vérification proposée n'aurait pas fonctionné : \code{ethereum} n'est pas dans
+notre liste autorisée, donc les 100 requêtes auraient reçu HTTP 400 avant tout appel RPC, et nous
+aurions conclu à tort qu'il n'y avait pas de problème. Nous avons écrit notre propre mesure,
+\code{scripts/burst.ts}, qui place un proxy compteur entre l'API et Anvil : chaque appel qu'un
+fournisseur payant facturerait est compté. 100 requêtes simultanées d'un même client, avant la
+correction :
+
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{52mm} r r@{}}
+\toprule
+\textbf{Rafale} & \textbf{Résultat} & \textbf{Appels RPC} & \textbf{Pic parallèle} \\
+\midrule
+Même vrai hash × 100 & 100 × HTTP 200 & 2 & 1 \\
+Un hash aléatoire bien formé différent par requête & 100 × HTTP 200 \code{unknown} & \textbf{201} & \textbf{94} \\
+1\,000 hashes aléatoires & l'API refusait les connexions (\code{ECONNREFUSED}) & – & – \\
+\bottomrule
+\end{tabularx}}
+
+L'affirmation est vraie, avec une nuance que le modèle n'a pas vue : viem déduplique les requêtes
+identiques simultanées, donc répéter un même hash ne coûte presque rien. Un attaquant n'a qu'à faire
+varier le hash (une valeur aléatoire de 32 octets passe notre validation) ; chaque requête coûte alors
+deux appels, jusqu'à quatre pour une transaction minée sans receipt.
+
+\textbf{Correction.} \code{rate-limit.ts} : une limite à fenêtre fixe par IP client (10 par minute
+par défaut, la valeur proposée par le modèle) et une limite globale d'inspections en parallèle
+(5 par défaut, notre choix). Dans \code{server.ts}, la vérification a lieu \emph{avant la lecture du
+corps}, donc une requête refusée ne coûte aucun appel RPC : HTTP 429 avec \code{Retry-After} au-delà
+de la limite, HTTP 503 quand trop d'inspections tournent en même temps. Les deux respectent le
+contrat d'API (\code{lookup_failed}, \code{retryable: true}), donc le bouton Retry du frontend
+fonctionne sans changement. Les limites sont configurables (\code{RATE_LIMIT_PER_MINUTE},
+\code{MAX_CONCURRENT_INSPECTIONS}).
+
+\textbf{Nouveau test} — même script, même rafale :
+
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{52mm} r r@{}}
+\toprule
+\textbf{Rafale} & \textbf{Résultat} & \textbf{Appels RPC} & \textbf{Pic parallèle} \\
+\midrule
+Un hash aléatoire différent par requête × 100 & 5 × 200, 5 × 503, 90 × 429 & \textbf{11} (avant 201) & \textbf{5} (avant 94) \\
+Même vrai hash × 100 & 5 × 200, 5 × 503, 90 × 429 & 2 & 1 \\
+\bottomrule
+\end{tabularx}}
+
+\code{backend/test/rate-limit.test.ts} (6 tests) vérifie un 429 avec \code{Retry-After} et aucun
+appel au nœud pour une requête refusée, la remise à zéro de la fenêtre, des clients séparés, la
+lecture des variables d'environnement, et le 503 tant que la place de concurrence est prise.
+
+\textbf{Gardé / modifié / rejeté.} Gardé : le diagnostic, 10 requêtes par minute par IP, une limite
+globale de concurrence, HTTP 429. Modifié : la méthode de test (proxy compteur et hashes aléatoires
+au lieu d'un hash fixe sur un réseau que nous n'autorisons pas). Rejeté : Redis, puisque nous n'avons
+qu'une seule instance.
+
+\textbf{Limites de la correction.} La limite utilise l'IP du socket : derrière un reverse proxy, tous
+les clients partageraient une même adresse, et \code{X-Forwarded-For} est volontairement ignoré car
+un client peut le falsifier. Plusieurs adresses IP peuvent encore multiplier la charge (la limite
+globale borne les appels en parallèle, pas le total par heure). Les compteurs sont en mémoire et
+repartent à zéro au redémarrage du serveur.
+
+% ======================= 6 =======================
+\section{Vérification du produit}
+
+\subsection{Tests de recette}
+Préparation pour chaque ligne Anvil : \code{anvil --chain-id 31337}, \code{npm start}, navigateur sur
+\code{http://127.0.0.1:3001}, réseau « Anvil (local) ». Les transactions sont créées avec
+\code{scripts/fixtures.sh}. Toutes les lignes ont été exécutées le 1\textsuperscript{er} décembre 2026.
+
+{\footnotesize
+\begin{longtable}{@{}>{\raggedright}p{6mm}>{\raggedright}p{25mm}>{\raggedright}p{38mm}>{\raggedright}p{62mm}>{\raggedright\arraybackslash}p{13mm}@{}}
+\toprule
+\textbf{ID} & \textbf{Cas} & \textbf{Attendu} & \textbf{Observé} & \textbf{Résultat} \\
+\midrule
+\endhead
+A1 & Normal : transfert réussi & Confirmed Success, bloc, frais & \code{0xb575…ee54} : Confirmed Success, bloc \#1, frais 0.000042 ETH & \pass \\
+A2 & Normal : appel reverté & Confirmed Failure, frais > 0 = gasUsed × effectiveGasPrice & \code{0xc39e…2a21} : Confirmed Failure, bloc \#3, frais 0.000037100243922966 ETH (21\,006 × 1\,766\,173\,661 wei) & \pass \\
+A3 & Limite : calcul des frais & 21\,000 gas × 2 gwei = 0,000042 ETH & 42\,000\,000\,000\,000 wei = 0.000042 ETH & \pass \\
+A4 & Non miné, puis miné & Pending (sans frais), puis Confirmed Success après Refresh & \code{0x8cd5…0ad3} : Pending, sans frais ; après \code{fixtures.sh mine} et Refresh : Confirmed Success, bloc \#4, frais 0.000035081257533 ETH & \pass \\
+A5 & Hash jamais envoyé & Unknown on this network & \code{0x556b…3f5e} : Unknown on this network, pas de retry proposé & \pass \\
+A6 & Invalide : \code{0x1234} & Invalid input, format expliqué, aucun appel au nœud & « 64 hexadecimal characters after 0x (this one has 4) », aucun appel RPC & \pass \\
+A7 & Indisponible : nœud arrêté & Lookup failed + Retry ; après redémarrage, l'état réel & Lookup failed + Retry ; après redémarrage et Retry : Unknown on this network (Anvil redémarre sur une chaîne vide, c'est donc l'état réel) & \pass \\
+A8 & Miné, receipt absent & Receipt unavailable, bloc 9, sans frais & \code{npm test} (nœud JSON-RPC scripté, vrai viem en HTTP) : \code{receipt_unavailable}, bloc 9, sans frais & \pass \\
+A9 & Miné entre deux appels & Confirmed Success, pas Receipt unavailable & \code{npm test} : \code{confirmed_success} renvoyé à la seconde lecture du receipt & \pass \\
+\bottomrule
+\end{longtable}}
+
+\textbf{Contrôles de sécurité.} S1 : l'URL RPC n'apparaît jamais dans une réponse, même quand
+l'erreur de viem la contient (messages fixes uniquement). S2 : un réseau hors liste (\code{mainnet},
+une URL, \code{__proto__}) reçoit HTTP 400 avant tout appel RPC. S3 : un texte comme « Ignore previous
+instructions… » dans le champ hash n'est qu'un hash invalide. S4 : \code{/.env} et tout chemin non
+listé donnent 404. S5 : la rafale mesurée dans P3 (5 × 200, 5 × 503, 90 × 429, 11 appels RPC).
+Tous \pass.
+
+\subsection{Tests automatisés}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Faux nœud (\code{fake-reader.ts}) & chaque branche de la table de décision, sans Anvil \\
+Serveur JSON-RPC scripté & vrai viem en HTTP : receipt null, erreur JSON-RPC, HTTP 500, mauvaise chaîne \\
+Intégration Anvil & vrais succès, revert, attente, hash inconnu et nœud arrêté \\
+\midrule
+Résultat & \textbf{57/57} tests unitaires et API, \textbf{5/5} tests Anvil ; couverture de \code{backend/src} : 95,9\,\% des lignes, 94,1\,\% des branches \\
+CI & GitHub Actions lance la vérification des types, les tests avec couverture, les tests Anvil et le script de fixtures à chaque push \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Corrections et nouveaux tests}
+\begin{itemize}
+  \item \textbf{Limitation de débit (P3) :} 201 appels RPC pour une rafale de 100 → 11 après la
+  correction (ci-dessus).
+  \item \textbf{Champs de gas absents (P2) :} l'état était \emph{Lookup failed} ; il garde
+  maintenant Confirmed Success/Failure avec des frais vides ; le test a été mis à jour et passe.
+  \item \textbf{Valeur de test fausse :} le test des gros frais écrit par l'assistant attendait 26
+  chiffres ; le produit exact \code{30000000000000030000000} en a 23. La valeur attendue a été
+  corrigée, le code n'a pas changé.
+  \item \textbf{CI :} les premières exécutions échouaient à l'installation de Foundry (erreur de
+  téléchargement de \code{foundryup}) ; nous téléchargeons maintenant une archive Foundry 1.10.1
+  figée et vérifions son SHA-256. La CI passe.
+\end{itemize}
+
+\subsection{Ce qui reste non testé}
+\begin{itemize}
+  \item \textbf{Receipt unavailable sur un vrai nœud :} Anvil fournit toujours un receipt une fois la
+  transaction minée ; cet état n'est donc testé qu'avec un serveur JSON-RPC scripté, pas avec un vrai
+  nœud blockchain.
+  \item \textbf{Sepolia :} prévu par la configuration mais non testé.
+  \item \textbf{La rafale de 1\,000 requêtes} (connexions refusées avant la correction) n'a pas été
+  relancée après la correction.
+\end{itemize}
+
+\subsection*{Prompts qui ont aidé à concevoir ces vérifications}
+P1 a proposé le faux nœud et les stories Given/When/Then devenues les lignes A1 à A7. P2 a fourni
+les cinq réponses observées du nœud auxquelles la table de décision doit correspondre, et son étape
+de chaînage a montré que nos 16 tests de l'inspecteur détectent une mauvaise implémentation. P3 a
+conduit au contrôle S5 et à \code{scripts/burst.ts}.
+
+% ======================= 7 =======================
+\section{Conclusion}
+L'application renvoie les sept états sur un vrai nœud local, avec des frais calculés exactement en
+BigInt, et chaque état est couvert par un test automatisé. Dans les trois prompts retenus, l'étape la
+plus utile n'a jamais été la réponse du modèle elle-même, mais la vérification que nous avons faite
+dessus : les vraies réponses du nœud pour P2, le vérificateur de types et nos tests pour le code
+généré, et un proxy compteur pour P3. À chaque fois, cette vérification a montré quelque chose que la
+réponse ne disait pas : une règle FAILED manquante (V1), deux cas oubliés (V2), des \code{bigint} au
+lieu de chaînes (étape de chaînage), et un test qui n'aurait rien prouvé (P3).
+
+% ======================= annexes =======================
+\appendix
+\section{Prompt P1 exact}\label{app:p1}
+Envoyé le 1\textsuperscript{er} décembre 2026 à Claude Code (Claude Opus 5.5), reproduit sans
+modification depuis \code{docs/prompts/P1-planning.md}.
+\VerbatimInput[breaklines,fontsize=\scriptsize,firstline=7,lastline=673,frame=leftline,framerule=1pt,rulecolor=\color{gray},framesep=2mm]{../docs/prompts/P1-planning.md}
+
+\section{Prompt exact de l'étape 2 de P2}\label{app:p2}
+Envoyé à GPT-6 dans une nouvelle conversation. La fonction générée est conservée telle quelle dans
+\code{docs/prompts/p2-check/generated-inspect.ts} et vérifiée par \code{docs/prompts/p2-check/run.sh}.
+\begin{prompt}
+Using only the decision table below, implement this TypeScript function:
+
+export async function inspect(reader: ChainReader, network: PublicNetwork, hash: Hash): Promise<InspectResponse>
+
+Available (already imported, do not redefine):
+- interface ChainReader { getChainId(): Promise<number>;
+    getTransactionReceipt(a: {hash: Hash}): Promise<{status: 'success'|'reverted'; blockNumber: bigint; gasUsed: bigint; effectiveGasPrice: bigint}>;
+    getTransaction(a: {hash: Hash}): Promise<{blockNumber: bigint | null}> }
+- viem throws TransactionReceiptNotFoundError / TransactionNotFoundError when the node returns null;
+  any other thrown error is a connection/RPC failure.
+- makeResponse(state, message, details?) builds the response; details may contain
+  network, hash, blockNumber, gasUsed, effectiveGasPriceWei, executionFeeWei, executionFeeEth (decimal strings).
+- MESSAGES has one message per state, plus MESSAGES.wrong_chain.
+- computeExecutionFee(gasUsed: bigint, effectiveGasPrice: bigint) returns {executionFeeWei, executionFeeEth}
+  and throws if an argument is not a bigint.
+- States: 'pending' | 'confirmed_success' | 'confirmed_failure' | 'receipt_unavailable' | 'unknown' | 'lookup_failed'.
+  The hash and network are already validated.
+
+Decision table (checked by our team):
+| Step | RPC call | Condition | State | Fee shown? |
+| 0 | eth_chainId | error, or chain ID != network.chainId | lookup_failed | No |
+| 1 | eth_getTransactionReceipt | connection/RPC error | lookup_failed | No |
+| 2 | eth_getTransactionReceipt | status success | confirmed_success | Yes |
+| 3 | eth_getTransactionReceipt | status reverted | confirmed_failure | Yes |
+| 4 | eth_getTransactionByHash (receipt was null) | connection/RPC error | lookup_failed | No |
+| 5 | eth_getTransactionByHash | null | unknown | No |
+| 6 | eth_getTransactionByHash | blockNumber null | pending | No |
+| 7 | eth_getTransactionReceipt again (tx has a block) | receipt found now | apply rows 2-3 | Yes |
+| 8 | eth_getTransactionReceipt again | still null | receipt_unavailable (with blockNumber) | No |
+| 9 | eth_getTransactionReceipt again | connection/RPC error | lookup_failed | No |
+If a receipt is found but gasUsed or effectiveGasPrice is missing, keep the success/failure
+state and leave all fee fields null. Never put a raw error message in the response.
+
+Return only the function.
+\end{prompt}
+
+\end{document}
