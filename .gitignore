@@ -1,0 +1,11 @@
+node_modules/
+.env
+*.log
+*.zip
+dist/
+.DS_Store
+
+# Course material (not ours to redistribute)
+/CM*.pdf
+/TD*.pdf
+/AI_Prompt_Engineering_DeFi_Projects.pdf

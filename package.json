@@ -1,0 +1,25 @@
+{
+  "name": "defi-transaction-inspector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Subject 4 - DeFi Transaction Inspector (ESILV Prompt Engineering, TD7-TD10)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file=.env backend/src/server.ts",
+    "test": "node --test \"backend/test/**/*.test.ts\"",
+    "test:anvil": "node --test backend/test/anvil.integration.ts",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"backend/src/**\" \"backend/test/**/*.test.ts\"",
+    "package": "node scripts/package.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
+  }
+}
