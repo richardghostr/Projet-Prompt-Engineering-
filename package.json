@@ -13,6 +13,7 @@
     "test:anvil": "node --test backend/test/anvil.integration.ts",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"backend/src/**\" \"backend/test/**/*.test.ts\"",
     "package": "node scripts/package.ts",
+    "measure:burst": "node scripts/burst.ts --hashes random",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

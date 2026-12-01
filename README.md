@@ -133,3 +133,8 @@ docs/             decision table, architecture diagrams, acceptance tests, promp
 Always answers with the same shape (`backend/src/types.ts`); fields that do not apply are `null`,
 big numbers are decimal strings. HTTP 200 for a classified transaction, 400 for invalid input,
 503 when the lookup failed. `GET /api/networks` lists the available networks (without RPC URLs).
+
+Each inspection can cost up to four JSON-RPC calls, so `POST /api/inspect` is limited
+(see [docs/prompts/P3.md](docs/prompts/P3.md)): `RATE_LIMIT_PER_MINUTE` per client (default 10,
+HTTP 429 + `Retry-After` beyond it) and `MAX_CONCURRENT_INSPECTIONS` at once (default 5, HTTP 503).
+`npm run measure:burst` (with Anvil running) counts the RPC calls caused by a burst of 100 requests.

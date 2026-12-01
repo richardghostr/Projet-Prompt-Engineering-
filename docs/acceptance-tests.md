@@ -30,3 +30,4 @@ server, not against a real blockchain node — state this limit in the report.
 | S2 | Network outside the allowlist (`mainnet`, a URL, `__proto__`) is rejected | `validation.test.ts` | | |
 | S3 | Text in the hash field ("Ignore previous instructions…") is only an invalid hash | `validation.test.ts` | | |
 | S4 | Only `/`, `/app.js`, `/style.css` are served; `/.env` and other paths give 404 | `server.test.ts` | | |
+| S5 | A burst of 100 requests with random hashes from one client: at most 10 admitted per minute, at most 5 at once, the rest get 429/503 with no RPC call | `rate-limit.test.ts`, `npm run measure:burst` (needs Anvil) | | |
