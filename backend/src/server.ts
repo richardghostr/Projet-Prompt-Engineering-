@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect, makeResponse, type ChainReader, type ErrorLogger } from './inspector.ts';
 import { loadNetworks, toPublic, type NetworkConfig, type NetworkId } from './networks.ts';
+import { createRateLimiter, DEFAULT_LIMITS, loadLimits, type Limits } from './rate-limit.ts';
 import { createReaders } from './rpc.ts';
 import type { InspectResponse } from './types.ts';
 import { validateInspectRequest } from './validation.ts';
@@ -28,6 +29,10 @@ export interface AppDeps {
   networks: Map<NetworkId, NetworkConfig>;
   readers: Map<NetworkId, ChainReader>;
   log?: ErrorLogger;
+  /** Request limits for POST /api/inspect (defaults: DEFAULT_LIMITS). */
+  limits?: Partial<Limits>;
+  /** Clock, replaceable in tests. */
+  now?: () => number;
 }
 
 class BadRequest extends Error {}
@@ -91,6 +96,29 @@ async function handleInspect(req: IncomingMessage, res: ServerResponse, deps: Ap
 }
 
 export function createApp(deps: AppDeps): Server {
+  const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };
+  const rateLimiter = createRateLimiter(limits, deps.now);
+  let runningInspections = 0;
+
+  // Checked before the body is even read: a refused request costs no RPC call.
+  const admitInspection = (req: IncomingMessage, res: ServerResponse): boolean => {
+    // The socket address is used on purpose: X-Forwarded-For can be forged by the
+    // client. Behind a trusted reverse proxy, the proxy should apply the limit.
+    const decision = rateLimiter.check(req.socket.remoteAddress ?? 'unknown');
+    if (!decision.allowed) {
+      res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+      sendJson(res, 429, makeResponse('lookup_failed',
+        `Too many requests from this client. Wait ${decision.retryAfterSeconds} s, then retry.`));
+      return false;
+    }
+    if (runningInspections >= limits.maxConcurrent) {
+      res.setHeader('Retry-After', '1');
+      sendJson(res, 503, makeResponse('lookup_failed', 'The inspector is busy. Retry in a moment.'));
+      return false;
+    }
+    return true;
+  };
+
   return createServer(async (req, res) => {
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
@@ -114,7 +142,13 @@ export function createApp(deps: AppDeps): Server {
           sendJson(res, 405, { error: 'Use POST /api/inspect.' });
           return;
         }
-        await handleInspect(req, res, deps);
+        if (!admitInspection(req, res)) return;
+        runningInspections += 1;
+        try {
+          await handleInspect(req, res, deps);
+        } finally {
+          runningInspections -= 1;
+        }
         return;
       }
 
@@ -138,7 +172,8 @@ const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fil
 if (isMain) {
   const networks = loadNetworks();
   const port = Number(process.env.PORT ?? 3001);
-  createApp({ networks, readers: createReaders(networks), log: logErrorName }).listen(port, '127.0.0.1', () => {
+  const limits = loadLimits();
+  createApp({ networks, readers: createReaders(networks), log: logErrorName, limits }).listen(port, '127.0.0.1', () => {
     const list = [...networks.values()].map((n) => `${n.id} (${n.chainId})`).join(', ');
     console.log(`DeFi Transaction Inspector on http://127.0.0.1:${port} — networks: ${list}`);
   });

@@ -21,7 +21,8 @@ before(async () => {
     ['anvil', anvilReader],
     ['sepolia', fakeReader({ chainId: 'network_error' })],
   ]);
-  server = createApp({ networks, readers });
+  // Limits are tested in rate-limit.test.ts; here they must not interfere.
+  server = createApp({ networks, readers, limits: { perWindow: 1000, maxConcurrent: 1000 } });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
