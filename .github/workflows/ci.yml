@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit and API tests (with coverage)
+        run: npm run test:coverage
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Start Anvil
+        run: |
+          anvil --chain-id 31337 --silent &
+          for i in $(seq 1 20); do cast chain-id --rpc-url http://127.0.0.1:8545 && exit 0; sleep 1; done
+          echo "Anvil did not start" && exit 1
+
+      - name: Integration tests against Anvil
+        run: npm run test:anvil
+
+      - name: Fixture script smoke test
+        run: |
+          chmod +x scripts/fixtures.sh
+          scripts/fixtures.sh success
+          scripts/fixtures.sh revert
+          scripts/fixtures.sh unknown
