@@ -1,0 +1,17 @@
+{
+  "state": "confirmed_success",
+  "label": "Confirmed Success",
+  "network": {
+    "id": "anvil",
+    "name": "Anvil (local)",
+    "chainId": 31337
+  },
+  "hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+  "blockNumber": "3",
+  "gasUsed": "21000",
+  "effectiveGasPriceWei": "2000000000",
+  "executionFeeWei": "42000000000000",
+  "executionFeeEth": "0.000042",
+  "retryable": false,
+  "message": "Transaction included and executed successfully."
+}

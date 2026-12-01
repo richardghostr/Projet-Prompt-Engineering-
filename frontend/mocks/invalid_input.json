@@ -1,0 +1,13 @@
+{
+  "state": "invalid_input",
+  "label": "Invalid input",
+  "network": null,
+  "hash": null,
+  "blockNumber": null,
+  "gasUsed": null,
+  "effectiveGasPriceWei": null,
+  "executionFeeWei": null,
+  "executionFeeEth": null,
+  "retryable": false,
+  "message": "A transaction hash is 0x followed by 64 hexadecimal characters."
+}

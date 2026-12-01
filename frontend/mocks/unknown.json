@@ -1,0 +1,17 @@
+{
+  "state": "unknown",
+  "label": "Unknown on this network",
+  "network": {
+    "id": "anvil",
+    "name": "Anvil (local)",
+    "chainId": 31337
+  },
+  "hash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+  "blockNumber": null,
+  "gasUsed": null,
+  "effectiveGasPriceWei": null,
+  "executionFeeWei": null,
+  "executionFeeEth": null,
+  "retryable": false,
+  "message": "Neither a receipt nor a transaction was found. Check the hash and the selected network."
+}

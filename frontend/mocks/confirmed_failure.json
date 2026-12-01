@@ -1,0 +1,17 @@
+{
+  "state": "confirmed_failure",
+  "label": "Confirmed Failure",
+  "network": {
+    "id": "anvil",
+    "name": "Anvil (local)",
+    "chainId": 31337
+  },
+  "hash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+  "blockNumber": "5",
+  "gasUsed": "21070",
+  "effectiveGasPriceWei": "1875000000",
+  "executionFeeWei": "39506250000000",
+  "executionFeeEth": "0.00003950625",
+  "retryable": false,
+  "message": "Transaction included but execution reverted. The fee was still paid."
+}

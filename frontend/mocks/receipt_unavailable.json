@@ -1,0 +1,17 @@
+{
+  "state": "receipt_unavailable",
+  "label": "Receipt unavailable",
+  "network": {
+    "id": "anvil",
+    "name": "Anvil (local)",
+    "chainId": 31337
+  },
+  "hash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+  "blockNumber": "7",
+  "gasUsed": null,
+  "effectiveGasPriceWei": null,
+  "executionFeeWei": null,
+  "executionFeeEth": null,
+  "retryable": true,
+  "message": "Transaction is in a block but its receipt is not available yet. Retry."
+}

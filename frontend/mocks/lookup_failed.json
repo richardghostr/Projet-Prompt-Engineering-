@@ -1,0 +1,17 @@
+{
+  "state": "lookup_failed",
+  "label": "Lookup failed",
+  "network": {
+    "id": "anvil",
+    "name": "Anvil (local)",
+    "chainId": 31337
+  },
+  "hash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+  "blockNumber": null,
+  "gasUsed": null,
+  "effectiveGasPriceWei": null,
+  "executionFeeWei": null,
+  "executionFeeEth": null,
+  "retryable": true,
+  "message": "The node could not be reached. Retry."
+}

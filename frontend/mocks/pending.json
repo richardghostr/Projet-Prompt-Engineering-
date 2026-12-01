@@ -1,0 +1,17 @@
+{
+  "state": "pending",
+  "label": "Pending",
+  "network": {
+    "id": "anvil",
+    "name": "Anvil (local)",
+    "chainId": 31337
+  },
+  "hash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+  "blockNumber": null,
+  "gasUsed": null,
+  "effectiveGasPriceWei": null,
+  "executionFeeWei": null,
+  "executionFeeEth": null,
+  "retryable": true,
+  "message": "Transaction known by the node but not yet included in a block."
+}
