@@ -12,9 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -27,8 +27,22 @@ jobs:
       - name: Unit and API tests (with coverage)
         run: npm run test:coverage
 
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+      # foundryup fails on the runner (HTTP 618 when fetching the attestation file),
+      # so the pinned release is downloaded directly and checked against its SHA-256.
+      - name: Install Foundry (pinned release, checksum verified)
+        env:
+          FOUNDRY_VERSION: v1.10.1
+        run: |
+          base="https://github.com/foundry-rs/foundry/releases/download/$FOUNDRY_VERSION"
+          name="foundry_${FOUNDRY_VERSION}_linux_amd64"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$name.tar.gz" "$base/$name.tar.gz"
+          curl -fsSL --retry 3 -o "$name.sha256" "$base/$name.sha256"
+          sha256sum -c "$name.sha256"
+          mkdir -p "$HOME/.foundry/bin"
+          tar -xzf "$name.tar.gz" -C "$HOME/.foundry/bin"
+          echo "$HOME/.foundry/bin" >> "$GITHUB_PATH"
+          "$HOME/.foundry/bin/anvil" --version
 
       - name: Start Anvil
         run: |
