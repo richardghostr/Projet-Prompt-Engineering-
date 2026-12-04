@@ -1375,6 +1375,21 @@ It must behave like one.
 ameliore moi la page de transaction inspector , tu peux mieux faire partout
 ```
 
+## Prompt 3 — animation and polish (new session, same day)
+
+```text
+https://github.com/richardghostr/Projet-Prompt-Engineering- HERE IS THE REPOSITORY LINK TO OUR PROJECT I WANT TO IMPROVE THE FRONTEND AND MAKE IT MORE ANIMATED AND PROFESSIONAL
+```
+
+## Prompt 4 — follow-up to prompt 3
+
+The assistant offered three next steps (check the result in Chrome, commit on a branch and open a
+pull request, record the request in this log). The answer:
+
+```text
+do all
+```
+
 ## Deviations from the prompt (what was done differently, and why)
 
 - **Section 16.B** asked for the complete files in the answer. They were written directly into the

@@ -93,6 +93,25 @@ Never write that an AI answer was used as is if we changed it.
   themes and at 390 px.
 - **Not tested:** keyboard navigation, clipboard copy, the `/` shortcut, the auto-refresh firing, live
   HTTP 500 and timeout paths.
+- **Animation and polish pass** (prompts 3 and 4 in the same file, a later session):
+  - Constraints found first: fixed static file list and CSP `default-src 'self'`, so no library,
+    web font or new file; JS only sets CSS custom properties through the CSSOM. No backend change.
+  - Home: network-graph canvas behind the hero (runs only while visible), gradient headline, staggered
+    entrance, animated "Demo" journey card (illustrative random hash, checks light up in order),
+    stats strip with count-up, scroll-reveal sections, pointer spotlight and tilt on cards, rotating
+    gradient borders, scroll progress bar, circular theme-switch transition (View Transitions API
+    where supported).
+  - Inspector: hash typing progress bar, shake on invalid input, loading bar on the result card,
+    stroke-drawn status icons, stepper connectors filled one after the other, fee digits that resolve
+    left to right and always end on the exact string from the API, toast exit animation.
+  - Every effect is off under `prefers-reduced-motion`; without JS all content stays visible.
+- **Checked by the assistant (animation pass):** `node --check frontend/app.js`; headless Chrome
+  screenshots (dark theme, 1440 px) of the home page and of Confirmed Success and Pending in mock
+  mode, served by a static preview with the same CSP (Node 24 was not available on that machine).
+  The 390 px screenshot was cut on the right for both the old and the new version: a headless window
+  size limit, not a layout change.
+- **Not tested (animation pass):** `npm test` and `npm run typecheck` (Node 20 only; no backend file
+  changed), the real API on Anvil, light theme, reduced-motion mode, Firefox/Safari, a real phone.
 
 ## P2 — Decision table (V1 → V2), then `inspect()` implementation (prompt chain)
 
