@@ -67,12 +67,11 @@ Never write that an AI answer was used as is if we changed it.
 ## Frontend redesign requests (assistant work, not one of P1-P3)
 
 - **Date:** 2026-12-04 — Claude Code, Claude Opus 5.5
-- **Prompts:**
-  1. A long structured prompt pasted by the team, titled
-     "MASTER PROMPT — DEFI TRANSACTION INSPECTOR / Complete Frontend Redesign, UX Engineering &
+- **Exact prompts:** [prompts/frontend-redesign.md](prompts/frontend-redesign.md) (original text,
+  unchanged):
+  1. "MASTER PROMPT — DEFI TRANSACTION INSPECTOR / Complete Frontend Redesign, UX Engineering &
      Functional Reliability" (role, audit first, 7 states, design system, landing page, accessibility,
-     security, test report with Passed / Failed / Not tested only). The full text was pasted in the
-     session; it is not stored in the repository.
+     security, test report with Passed / Failed / Not tested / Partially verified only);
   2. "ameliore moi la page de transaction inspector , tu peux mieux faire partout"
 - **Technique:** structured prompt with role, constraints and required deliverables; then a short
   open follow-up.
