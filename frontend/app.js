@@ -49,6 +49,7 @@ const nextText = $('#next-text');
 const autoRefreshRow = $('#auto-refresh-row');
 const autoRefresh = $('#auto-refresh');
 const autoCountdown = $('#auto-countdown');
+const autoBar = $('#auto-bar');
 const raw = $('#raw');
 const rawJson = $('#raw-json');
 const checkedAt = $('#checked-at');
@@ -290,7 +291,9 @@ themeToggle.addEventListener('click', (event) => {
   const x = event.clientX || box.left + box.width / 2;
   const y = event.clientY || box.top + box.height / 2;
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  root.classList.add('theme-switching'); // scopes the CSS that replaces the default cross-fade
   const transition = document.startViewTransition(() => setTheme(next));
+  transition.finished.finally(() => root.classList.remove('theme-switching'));
   transition.ready.then(() => {
     root.animate(
       { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
@@ -668,6 +671,7 @@ function cancelAutoRefresh() {
   clearInterval(app.autoTimer);
   app.autoTimer = null;
   autoCountdown.textContent = '';
+  autoBar.classList.remove('is-counting');
 }
 
 function scheduleAutoRefresh() {
@@ -675,6 +679,9 @@ function scheduleAutoRefresh() {
   if (!autoRefresh.checked || app.lastState !== 'pending' || !app.lastRequest) return;
   let remaining = AUTO_REFRESH_SECONDS;
   autoCountdown.textContent = `· next check in ${remaining} s`;
+  autoBar.style.setProperty('--auto-seconds', `${AUTO_REFRESH_SECONDS}s`);
+  void autoBar.offsetWidth; // restart the countdown bar
+  autoBar.classList.add('is-counting');
   app.autoTimer = setInterval(() => {
     remaining -= 1;
     if (remaining > 0) {
@@ -1005,9 +1012,10 @@ function initPointerEffects() {
   if (!finePointer.matches) return;
   let pending = null;
   document.addEventListener('pointermove', (event) => {
-    pending = event;
+    const scheduled = pending !== null;
+    pending = event; // only the latest position matters
+    if (scheduled) return;
     requestAnimationFrame(() => {
-      if (!pending) return;
       const { clientX, clientY, target } = pending;
       pending = null;
       if (!(target instanceof Element)) return;
@@ -1076,13 +1084,20 @@ function initHeroCanvas() {
     };
   };
 
+  // Mobile browsers fire "resize" when the address bar shows or hides: the
+  // network is only rebuilt when the width changes, otherwise nodes are kept.
   const resize = () => {
     const ratio = Math.min(devicePixelRatio || 1, 2);
+    const widthChanged = hero.clientWidth !== width;
     width = hero.clientWidth;
     height = hero.clientHeight;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (!widthChanged) {
+      for (const n of nodes) n.y = Math.min(n.y, height);
+      return;
+    }
     const count = Math.max(16, Math.min(56, Math.round((width * height) / 18000)));
     nodes = Array.from({ length: count }, () => ({
       x: Math.random() * width,
@@ -1166,7 +1181,11 @@ function initHeroCanvas() {
     pointer = { x: event.clientX - box.left, y: event.clientY - box.top };
   }, { passive: true });
   hero.addEventListener('pointerleave', () => { pointer = null; });
-  addEventListener('resize', resize, { passive: true });
+  let resizeTimer = null;
+  addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 150);
+  }, { passive: true });
 
   readColors();
   resize();

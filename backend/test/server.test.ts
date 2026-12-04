@@ -89,6 +89,9 @@ test('frontend files are served, other paths are not', async () => {
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type') ?? '', /text\/html/);
   assert.equal((await fetch(`${base}/app.js`)).status, 200);
+  const icon = await fetch(`${base}/favicon.svg`);
+  assert.equal(icon.status, 200);
+  assert.match(icon.headers.get('content-type') ?? '', /image\/svg\+xml/);
   const inspectorPage = await fetch(`${base}/inspector`);
   assert.equal(inspectorPage.status, 200);
   assert.match(inspectorPage.headers.get('content-type') ?? '', /text\/html/);

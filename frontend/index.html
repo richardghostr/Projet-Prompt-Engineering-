@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Read-only inspector for Ethereum transactions: status, block, gas and execution fee, straight from a JSON-RPC node.">
   <title>DeFi Transaction Inspector</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#4f46e5">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -242,6 +244,11 @@
 
     <!-- ===================== Inspector view ===================== -->
     <div id="view-inspector" class="view" hidden>
+      <div class="page-backdrop" aria-hidden="true">
+        <span class="orb orb-1"></span>
+        <span class="orb orb-2"></span>
+        <span class="grid-overlay"></span>
+      </div>
       <div class="container inspector">
         <div class="page-head enter enter-1">
           <div>
@@ -354,6 +361,7 @@
             <input id="auto-refresh" type="checkbox">
             <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
             <span>Refresh automatically every 15 s while pending <span id="auto-countdown" class="muted"></span></span>
+            <span id="auto-bar" class="auto-bar" aria-hidden="true"></span>
           </label>
 
           <details id="raw" class="raw" hidden>

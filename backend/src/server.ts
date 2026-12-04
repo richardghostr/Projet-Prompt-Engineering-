@@ -25,6 +25,7 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/inspector': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
+  '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
   ...Object.fromEntries(MOCK_STATES.map((state) => [
     `/mocks/${state}.json`,
     { file: `mocks/${state}.json`, type: 'application/json; charset=utf-8' },
