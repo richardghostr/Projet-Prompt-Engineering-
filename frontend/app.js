@@ -21,6 +21,7 @@ const form = $('#inspect-form');
 const networkSelect = $('#network');
 const hashInput = $('#hash');
 const hashCount = $('#hash-count');
+const hashProgressBar = $('#hash-progress-bar');
 const hashError = $('#hash-error');
 const clearButton = $('#clear');
 const pasteButton = $('#paste');
@@ -176,6 +177,7 @@ function icon(name) {
   for (const d of ICONS[name] ?? []) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d);
+    path.setAttribute('pathLength', '1'); // lets CSS "draw" the stroke (style.css, motion layer)
     svg.append(path);
   }
   return svg;
@@ -239,6 +241,7 @@ function showView(view) {
 
 const THEME_KEY = 'dti-theme';
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function readStorage(key) {
   try {
@@ -275,10 +278,25 @@ function setTheme(theme) {
   themeToggle.setAttribute('aria-label', mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
 }
 
-themeToggle.addEventListener('click', () => {
+themeToggle.addEventListener('click', (event) => {
   const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
   writeStorage(THEME_KEY, next);
-  setTheme(next);
+  if (!document.startViewTransition || reducedMotion.matches) {
+    setTheme(next);
+    return;
+  }
+  // Circular reveal from the button (pointer position, or the button centre for keyboard use).
+  const box = themeToggle.getBoundingClientRect();
+  const x = event.clientX || box.left + box.width / 2;
+  const y = event.clientY || box.top + box.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const transition = document.startViewTransition(() => setTheme(next));
+  transition.ready.then(() => {
+    root.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+      { duration: 550, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
+    );
+  }).catch(() => {});
 });
 
 darkQuery.addEventListener('change', () => {
@@ -322,6 +340,9 @@ function updateCounter() {
   hashCount.textContent = `${digits} / 64`;
   hashCount.classList.toggle('is-ok', HASH_PATTERN.test(value));
   hashCount.classList.toggle('is-over', digits > 64);
+  hashProgressBar.style.setProperty('--p', String(Math.min(digits, 64) / 64));
+  hashProgressBar.classList.toggle('is-ok', HASH_PATTERN.test(value));
+  hashProgressBar.classList.toggle('is-over', digits > 64);
   clearButton.hidden = hashInput.value.length === 0;
 }
 
@@ -335,6 +356,7 @@ function showFieldError(problem) {
   hashError.textContent = problem;
   hashError.hidden = false;
   hashInput.setAttribute('aria-invalid', 'true');
+  replayAnimation(hashInput.closest('.input-wrap'), 'is-shaking');
 }
 
 hashInput.addEventListener('input', () => {
@@ -528,6 +550,7 @@ function renderFee(result) {
   feeBox.hidden = !show;
   if (!show) return;
   feeEth.textContent = result.executionFeeEth;
+  scrambleText(feeEth, result.executionFeeEth); // visual only: always ends on the exact string
   feeFormula.textContent =
     `${groupDigits(result.gasUsed)} gas × ${formatUnits(result.effectiveGasPriceWei, 9)} gwei` +
     ` = ${groupDigits(result.executionFeeWei)} wei`;
@@ -733,9 +756,16 @@ function announce(text) {
 let toastTimer = null;
 function showToast(text) {
   toast.textContent = text;
+  toast.classList.remove('is-leaving');
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 2200);
+  toastTimer = setTimeout(() => {
+    toast.classList.add('is-leaving');
+    toastTimer = setTimeout(() => {
+      toast.hidden = true;
+      toast.classList.remove('is-leaving');
+    }, 200);
+  }, 2200);
 }
 
 function copyButton(value, label) {
@@ -858,7 +888,364 @@ fixInputButton.addEventListener('click', () => {
 });
 
 // ===================================================================
-// 16. Start-up
+// 16. Motion (decorative only; nothing here changes data or behaviour)
+// - Off when the user prefers reduced motion: content is then shown as is.
+// - CSP-safe: only CSS custom properties are set through the CSSOM.
+// ===================================================================
+
+const canAnimate = () => !reducedMotion.matches;
+const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+// Restart a one-shot CSS animation class (shake, pop…).
+function replayAnimation(node, className) {
+  if (!node || !canAnimate()) return;
+  node.classList.remove(className);
+  void node.offsetWidth;
+  node.classList.add(className);
+  node.addEventListener('animationend', () => node.classList.remove(className), { once: true });
+}
+
+// Digits resolve from left to right into the final text. The final text is
+// always written last, unchanged, with textContent.
+const scrambles = new WeakMap();
+function scrambleText(node, finalText, duration = 750) {
+  cancelAnimationFrame(scrambles.get(node));
+  node.textContent = finalText;
+  if (!canAnimate()) return;
+  const start = performance.now();
+  node.classList.add('is-scrambling');
+  const frame = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    if (progress >= 1) {
+      node.textContent = finalText;
+      node.classList.remove('is-scrambling');
+      return;
+    }
+    const settled = Math.floor(progress * finalText.length);
+    let text = '';
+    for (let i = 0; i < finalText.length; i += 1) {
+      const char = finalText[i];
+      text += i < settled || !/\d/.test(char) ? char : String(Math.floor(Math.random() * 10));
+    }
+    node.textContent = text;
+    scrambles.set(node, requestAnimationFrame(frame));
+  };
+  scrambles.set(node, requestAnimationFrame(frame));
+}
+
+function countUp(node) {
+  const target = Number(node.dataset.count);
+  if (!Number.isInteger(target) || target <= 0 || !canAnimate()) return;
+  const start = performance.now();
+  const duration = 1100;
+  const frame = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - (1 - progress) ** 3;
+    node.textContent = String(Math.round(target * eased));
+    if (progress < 1) requestAnimationFrame(frame);
+  };
+  node.textContent = '0';
+  requestAnimationFrame(frame);
+}
+
+// Scroll progress bar + nav shadow.
+function initScrollEffects() {
+  const nav = $('#nav');
+  let queued = false;
+  const update = () => {
+    queued = false;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    root.style.setProperty('--scroll', String(max > 0 ? Math.min(1, scrollY / max) : 0));
+    nav.classList.toggle('is-scrolled', scrollY > 8);
+  };
+  addEventListener('scroll', () => {
+    if (!queued) {
+      queued = true;
+      requestAnimationFrame(update);
+    }
+  }, { passive: true });
+  addEventListener('resize', update, { passive: true });
+  update();
+}
+
+// Sections fade in when they reach the viewport. Without JS (or with reduced
+// motion) everything is visible: the hidden state needs .motion-ready.
+function revealed(node) {
+  node.classList.add('is-visible');
+  node.querySelectorAll('.count[data-count]').forEach(countUp);
+  node.querySelectorAll('.scramble[data-final]').forEach((n) => scrambleText(n, n.dataset.final, 1100));
+  setTimeout(() => {
+    const groups = [node, ...node.querySelectorAll('.reveal-stagger')];
+    for (const group of groups) if (group.classList.contains('reveal-stagger')) group.classList.add('is-settled');
+  }, 1400);
+}
+
+function initReveal() {
+  document.querySelectorAll('.reveal-stagger').forEach((group) => {
+    [...group.children].forEach((child, index) => child.style.setProperty('--i', String(index)));
+  });
+  const nodes = [...document.querySelectorAll('.reveal')];
+  root.classList.add('motion-ready');
+  if (!canAnimate() || !('IntersectionObserver' in window)) {
+    nodes.forEach((node) => node.classList.add('is-visible', 'is-settled'));
+    return;
+  }
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      revealed(entry.target);
+    }
+  }, { threshold: 0.15, rootMargin: '0px 0px -8% 0px' });
+  nodes.forEach((node) => observer.observe(node));
+}
+
+// Cards follow the pointer: a soft spotlight, and a slight 3D tilt on .tilt.
+function initPointerEffects() {
+  if (!finePointer.matches) return;
+  let pending = null;
+  document.addEventListener('pointermove', (event) => {
+    pending = event;
+    requestAnimationFrame(() => {
+      if (!pending) return;
+      const { clientX, clientY, target } = pending;
+      pending = null;
+      if (!(target instanceof Element)) return;
+      const card = target.closest('.spotlight');
+      if (card) {
+        const box = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${clientX - box.left}px`);
+        card.style.setProperty('--my', `${clientY - box.top}px`);
+      }
+      const tilt = canAnimate() ? target.closest('.tilt') : null;
+      if (tilt) {
+        const box = tilt.getBoundingClientRect();
+        const px = (clientX - box.left) / box.width - 0.5;
+        const py = (clientY - box.top) / box.height - 0.5;
+        tilt.classList.add('is-tilting');
+        tilt.style.setProperty('--ry', `${(px * 7).toFixed(2)}deg`);
+        tilt.style.setProperty('--rx', `${(-py * 7).toFixed(2)}deg`);
+      }
+    });
+  }, { passive: true });
+  document.querySelectorAll('.tilt').forEach((tilt) => {
+    tilt.addEventListener('pointerleave', () => {
+      tilt.classList.remove('is-tilting');
+      tilt.style.setProperty('--rx', '0deg');
+      tilt.style.setProperty('--ry', '0deg');
+    });
+  });
+}
+
+// Runs a callback only while an element is on screen and the tab is visible.
+function whileVisible(node, onChange) {
+  let onScreen = false;
+  const notify = () => onChange(onScreen && !document.hidden);
+  new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting;
+    notify();
+  }).observe(node);
+  document.addEventListener('visibilitychange', notify);
+}
+
+// Hero background: drifting nodes linked like a peer-to-peer network, with
+// small packets travelling along the links.
+function initHeroCanvas() {
+  const canvas = $('#hero-canvas');
+  const hero = $('#hero');
+  if (!canvas || !hero || !canAnimate() || !('IntersectionObserver' in window)) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const LINK = 140;
+  let width = 0;
+  let height = 0;
+  let nodes = [];
+  let packets = [];
+  let colors = {};
+  let pointer = null;
+  let running = false;
+  let frameCount = 0;
+
+  const readColors = () => {
+    const css = getComputedStyle(root);
+    colors = {
+      node: css.getPropertyValue('--accent').trim(),
+      link: css.getPropertyValue('--accent').trim(),
+      packet: css.getPropertyValue('--accent-2').trim(),
+    };
+  };
+
+  const resize = () => {
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    width = hero.clientWidth;
+    height = hero.clientHeight;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const count = Math.max(16, Math.min(56, Math.round((width * height) / 18000)));
+    nodes = Array.from({ length: count }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vx: (Math.random() - 0.5) * 0.35,
+      vy: (Math.random() - 0.5) * 0.35,
+      r: 1.2 + Math.random() * 1.8,
+    }));
+    packets = [];
+  };
+
+  const draw = () => {
+    if (!running) return;
+    frameCount += 1;
+    if (frameCount % 60 === 1) readColors(); // follows theme changes
+    ctx.clearRect(0, 0, width, height);
+
+    for (const n of nodes) {
+      n.x += n.vx;
+      n.y += n.vy;
+      if (n.x < 0 || n.x > width) n.vx *= -1;
+      if (n.y < 0 || n.y > height) n.vy *= -1;
+    }
+
+    ctx.strokeStyle = colors.link;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < nodes.length; i += 1) {
+      for (let j = i + 1; j < nodes.length; j += 1) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > LINK) continue;
+        ctx.globalAlpha = (1 - d / LINK) * 0.22;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        if (packets.length < 8 && Math.random() < 0.0006) packets.push({ a, b, t: 0 });
+      }
+      if (pointer) {
+        const a = nodes[i];
+        const d = Math.hypot(a.x - pointer.x, a.y - pointer.y);
+        if (d < LINK * 1.3) {
+          ctx.globalAlpha = (1 - d / (LINK * 1.3)) * 0.45;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(pointer.x, pointer.y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    ctx.fillStyle = colors.node;
+    for (const n of nodes) {
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = colors.packet;
+    packets = packets.filter((p) => (p.t += 0.012) < 1);
+    for (const p of packets) {
+      const x = p.a.x + (p.b.x - p.a.x) * p.t;
+      const y = p.a.y + (p.b.y - p.a.y) * p.t;
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(draw);
+  };
+
+  hero.addEventListener('pointermove', (event) => {
+    const box = hero.getBoundingClientRect();
+    pointer = { x: event.clientX - box.left, y: event.clientY - box.top };
+  }, { passive: true });
+  hero.addEventListener('pointerleave', () => { pointer = null; });
+  addEventListener('resize', resize, { passive: true });
+
+  readColors();
+  resize();
+  whileVisible(hero, (visible) => {
+    if (visible === running) return;
+    running = visible;
+    if (running) requestAnimationFrame(draw);
+  });
+}
+
+// Journey card: an illustrative hash is typed, then each check lights up in order.
+function initJourneyDemo() {
+  const list = $('#journey-list');
+  const hashNode = $('#journey-hash');
+  const card = list?.closest('.journey');
+  if (!list || !hashNode || !card) return;
+  const items = [...list.querySelectorAll('.journey-step')];
+  const SAMPLE = `0x${'2'.repeat(64)}`;
+  const display = (text) => (text.length > 30 ? `${text.slice(0, 8)}…${text.slice(-20)}` : text);
+
+  if (!canAnimate() || !('IntersectionObserver' in window)) {
+    hashNode.textContent = display(SAMPLE);
+    return;
+  }
+
+  let timers = [];
+  let active = false;
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const stop = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+  };
+  const randomHash = () => `0x${Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')}`;
+
+  const setStep = (index) => {
+    items.forEach((item, i) => {
+      item.classList.toggle('is-active', i === index);
+      item.classList.toggle('is-done', i < index);
+    });
+    list.style.setProperty('--journey', String(Math.max(0, index) / (items.length - 1)));
+  };
+
+  const cycle = () => {
+    stop();
+    list.classList.add('is-running');
+    setStep(-1);
+    const hash = randomHash();
+    let typed = 2;
+    hashNode.textContent = '0x';
+    const type = () => {
+      typed = Math.min(hash.length, typed + 3);
+      hashNode.textContent = display(hash.slice(0, typed));
+      if (typed < hash.length) later(type, 40);
+      else items.forEach((_, i) => later(() => setStep(i), 350 + i * 900));
+    };
+    later(type, 500);
+    later(cycle, 500 + 22 * 40 + 350 + items.length * 900 + 2600);
+  };
+
+  whileVisible(card, (visible) => {
+    if (visible === active) return;
+    active = visible;
+    if (active) cycle();
+    else stop();
+  });
+}
+
+function initMotion(view) {
+  initScrollEffects();
+  initReveal();
+  initPointerEffects();
+  if (view === 'home') {
+    initHeroCanvas();
+    initJourneyDemo();
+  }
+}
+
+// ===================================================================
+// 17. Start-up
 // ===================================================================
 
 function readUrlOptions() {
@@ -876,6 +1263,7 @@ async function start() {
   const view = currentView();
   showView(view);
   updateCounter();
+  initMotion(view);
   if (view !== 'inspector') return;
 
   const options = readUrlOptions();
