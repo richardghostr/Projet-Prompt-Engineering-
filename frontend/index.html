@@ -3,93 +3,404 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Transaction Inspector</title>
+  <meta name="description" content="Read-only inspector for Ethereum transactions: status, block, gas and execution fee, straight from a JSON-RPC node.">
+  <title>DeFi Transaction Inspector</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main class="page">
-    <header class="top">
-      <span class="logo" aria-hidden="true"></span>
-      <div>
-        <h1>Transaction Inspector</h1>
-        <p class="subtitle">Check what happened to a DeFi transaction, straight from the node.</p>
-      </div>
-    </header>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-    <form id="inspect-form" class="card form" novalidate>
-      <div class="field">
-        <label for="network">Network</label>
-        <div class="select-wrap">
-          <select id="network" name="network" required>
-            <option value="">Loading networks…</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="field">
-        <div class="label-row">
-          <label for="hash">Transaction hash</label>
-          <span id="hash-count" class="counter" aria-hidden="true">0 / 64</span>
-        </div>
-        <div class="input-wrap">
-          <input id="hash" name="hash" type="text" autocomplete="off" spellcheck="false"
-                 placeholder="0x…" aria-describedby="hash-hint hash-error" required>
-          <button id="paste" type="button" class="ghost">Paste</button>
-        </div>
-        <p id="hash-hint" class="hint">0x followed by 64 hexadecimal characters (32 bytes).</p>
-        <p id="hash-error" class="field-error" hidden></p>
-      </div>
-
-      <button id="inspect" type="submit" class="primary">
-        <span class="spinner" aria-hidden="true"></span>
-        <span class="button-label">Inspect transaction</span>
+  <!-- ===================== Navigation (shared by both views) ===================== -->
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="/" aria-label="DeFi Transaction Inspector, home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 2.8l7.8 4.5v9.4L12 21.2l-7.8-4.5V7.3z"/><path d="M8.6 12.2l2.3 2.3 4.5-4.7"/></svg>
+        </span>
+        <span class="brand-name">DeFi Transaction Inspector</span>
+      </a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="/" data-nav="home">Home</a>
+        <a href="/inspector" data-nav="inspector"><span class="nav-long">Transaction </span>Inspector</a>
+        <a href="/#how-it-works" data-nav="how">How it works</a>
+      </nav>
+      <button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
+        <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
       </button>
-    </form>
+    </div>
+  </header>
 
-    <section id="result" class="card result" aria-live="polite" hidden>
-      <div id="status" class="status">
-        <span id="status-icon" class="status-icon" aria-hidden="true"></span>
-        <div class="status-text">
-          <p id="badge" class="status-label"></p>
-          <p id="message" class="status-message"></p>
+  <main id="main">
+    <!-- ===================== Home view ===================== -->
+    <div id="view-home" class="view">
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Read-only · JSON-RPC</p>
+            <h1 class="hero-title">Understand your Ethereum transactions. <span class="hero-accent">Clearly.</span></h1>
+            <p class="hero-lead">Inspect blockchain transactions in seconds. Check their status, execution details, and gas fees through a simple, read-only interface.</p>
+            <div class="cta-row">
+              <a class="button button-primary" href="/inspector">Inspect a transaction
+                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </a>
+              <a class="button button-secondary" href="#how-it-works">How it works</a>
+            </div>
+            <p class="hero-note">Works with a local Anvil node (chain 31337), and with Sepolia when the server is configured for it.</p>
+          </div>
+
+          <figure class="journey card" aria-labelledby="journey-caption">
+            <figcaption id="journey-caption" class="journey-caption">What the inspector reads, in order</figcaption>
+            <ol class="journey-list">
+              <li class="journey-step">
+                <span class="journey-icon tone-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4L7 20M17 4l-2 16M4.5 9h16M3.5 15h16"/></svg></span>
+                <div><p class="journey-title">Transaction hash</p><p class="journey-text">0x + 64 hex characters, checked before any call</p></div>
+              </li>
+              <li class="journey-step">
+                <span class="journey-icon tone-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span>
+                <div><p class="journey-title">Block inclusion</p><p class="journey-text"><code>eth_getTransactionByHash</code></p></div>
+              </li>
+              <li class="journey-step">
+                <span class="journey-icon tone-accent" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg></span>
+                <div><p class="journey-title">Execution receipt</p><p class="journey-text"><code>eth_getTransactionReceipt</code> · gas used × gas price</p></div>
+              </li>
+              <li class="journey-step">
+                <span class="journey-icon tone-success" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+                <div><p class="journey-title">Final status</p><p class="journey-text">One of seven clear states, with the evidence behind it</p></div>
+              </li>
+            </ol>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="preview-title">
+        <div class="container preview-grid">
+          <div>
+            <p class="section-kicker">Product preview</p>
+            <h2 id="preview-title" class="section-title">Everything you need to read a result</h2>
+            <p class="section-lead">After an inspection you get the status in plain words, the block that included the transaction, and the exact fee it paid.</p>
+            <ul class="check-list">
+              <li>Status, network and full transaction hash</li>
+              <li>Block number, gas used and effective gas price</li>
+              <li>Execution fee in ETH and wei, computed with exact integers</li>
+              <li>Refresh or Retry only when they make sense</li>
+            </ul>
+          </div>
+          <div class="preview" aria-label="Sample result, illustrative data">
+            <p class="preview-tag">Sample data · illustrative, not live</p>
+            <div class="card result preview-card" aria-hidden="true">
+              <div class="status tone-success">
+                <span class="status-icon"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+                <div class="status-text">
+                  <p class="status-label">Confirmed Success</p>
+                  <p class="status-message">Transaction included and executed successfully.</p>
+                </div>
+                <span class="chip">Anvil (local)</span>
+              </div>
+              <div class="fee">
+                <p class="fee-title">Execution fee</p>
+                <p class="fee-value">0.000042 <span class="fee-unit">ETH</span></p>
+                <p class="fee-formula">21,000 gas × 2 gwei = 42,000,000,000,000 wei</p>
+              </div>
+              <dl class="details">
+                <dt>Transaction hash</dt><dd><span class="mono">0x2222…2222</span></dd>
+                <dt>Block</dt><dd><span class="mono">#3</span></dd>
+                <dt>Gas used</dt><dd><span class="mono">21,000</span></dd>
+                <dt>Effective gas price</dt><dd><span class="mono">2 gwei</span></dd>
+              </dl>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="how-it-works" class="section section-alt" aria-labelledby="how-title">
+        <div class="container">
+          <p class="section-kicker">How it works</p>
+          <h2 id="how-title" class="section-title">Four steps, no wallet needed</h2>
+          <ol class="steps-grid">
+            <li class="step-card">
+              <span class="step-number">01</span>
+              <h3>Select a network</h3>
+              <p>Choose the blockchain network on which the transaction should be inspected.</p>
+            </li>
+            <li class="step-card">
+              <span class="step-number">02</span>
+              <h3>Enter a transaction hash</h3>
+              <p>Paste a valid Ethereum transaction hash: 0x followed by 64 hexadecimal characters.</p>
+            </li>
+            <li class="step-card">
+              <span class="step-number">03</span>
+              <h3>Inspect the transaction</h3>
+              <p>The server queries the configured JSON-RPC node. Nothing is signed or sent.</p>
+            </li>
+            <li class="step-card">
+              <span class="step-number">04</span>
+              <h3>Understand the result</h3>
+              <p>See the status, block, gas consumption and execution fee when they are available.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="states-title">
+        <div class="container">
+          <p class="section-kicker">Seven possible outcomes</p>
+          <h2 id="states-title" class="section-title">Every answer has a clear meaning</h2>
+          <p class="section-lead">"Not found", "still waiting" and "node unreachable" can look alike. The inspector keeps them apart.</p>
+          <ul class="states-grid">
+            <li class="state-card tone-success">
+              <span class="state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+              <h3>Confirmed Success</h3><p>Included in a block and executed without error.</p>
+            </li>
+            <li class="state-card tone-danger">
+              <span class="state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></span>
+              <h3>Confirmed Failure</h3><p>Included, but execution reverted. The gas was still paid.</p>
+            </li>
+            <li class="state-card tone-pending">
+              <span class="state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/></svg></span>
+              <h3>Pending</h3><p>Known to the node, but not in a block yet.</p>
+            </li>
+            <li class="state-card tone-receipt">
+              <span class="state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 10h6M9 14h3"/></svg></span>
+              <h3>Receipt unavailable</h3><p>In a block, but the node returned no receipt yet.</p>
+            </li>
+            <li class="state-card tone-neutral">
+              <span class="state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></span>
+              <h3>Unknown on this network</h3><p>Not found on the selected network: check the hash and network.</p>
+            </li>
+            <li class="state-card tone-lookup">
+              <span class="state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4M12 17h.01"/></svg></span>
+              <h3>Lookup failed</h3><p>The node or server could not answer. Retry later.</p>
+            </li>
+            <li class="state-card tone-invalid">
+              <span class="state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg></span>
+              <h3>Invalid input</h3><p>Not a transaction hash. Nothing is sent to the node.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section section-alt" aria-labelledby="trust-title">
+        <div class="container">
+          <p class="section-kicker">Principles</p>
+          <h2 id="trust-title" class="section-title">Built to read, never to act</h2>
+          <ul class="trust-grid">
+            <li><h3>Read-only</h3><p>Only three node calls: <code>eth_chainId</code>, <code>eth_getTransactionReceipt</code>, <code>eth_getTransactionByHash</code>.</p></li>
+            <li><h3>No signing, no wallet</h3><p>The inspector never asks for a wallet connection or a private key, and cannot sign anything.</p></li>
+            <li><h3>Cannot modify transactions</h3><p>It has no way to send, cancel or change a transaction on any network.</p></li>
+            <li><h3>Server-side endpoints</h3><p>Data comes from JSON-RPC endpoints configured on the server. Their URLs never reach the browser.</p></li>
+            <li><h3>Checked input</h3><p>A hash is validated before any call to the node; anything else is rejected.</p></li>
+            <li><h3>Rate limited</h3><p>Inspections are limited per client (10 per minute by default) to protect the node.</p></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="cta-title">
+        <div class="container">
+          <div class="cta-card">
+            <h2 id="cta-title" class="section-title">Ready to inspect a transaction?</h2>
+            <p class="section-lead">Enter a transaction hash and discover its status and execution details.</p>
+            <a class="button button-primary" href="/inspector">Launch Transaction Inspector</a>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===================== Inspector view ===================== -->
+    <div id="view-inspector" class="view" hidden>
+      <div class="container inspector">
+        <div class="page-head">
+          <div>
+            <p class="section-kicker">Inspector</p>
+            <h1 class="page-title">Transaction Inspector</h1>
+            <p class="page-lead">Check what happened to a transaction, straight from the node.</p>
+          </div>
+          <ul class="head-badges" aria-label="Properties">
+            <li class="chip"><span class="live-dot" aria-hidden="true"></span>Read-only</li>
+            <li class="chip">JSON-RPC</li>
+            <li class="chip">No wallet</li>
+          </ul>
+        </div>
+
+        <div id="mock-banner" class="banner" role="note" hidden>
+          <span class="banner-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg></span>
+          <p id="mock-text" class="banner-text"></p>
+          <a class="banner-link" href="/inspector">Exit mock mode</a>
+        </div>
+
+        <div class="inspector-grid">
+        <form id="inspect-form" class="card form area-form" novalidate>
+          <div class="field">
+            <label for="network">Network</label>
+            <div class="select-wrap">
+              <select id="network" name="network" required>
+                <option value="">Loading networks…</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="label-row">
+              <label for="hash">Transaction hash</label>
+              <span id="hash-count" class="counter" aria-hidden="true">0 / 64</span>
+            </div>
+            <div class="input-wrap">
+              <input id="hash" name="hash" type="text" inputmode="text" autocomplete="off" autocapitalize="off"
+                     spellcheck="false" placeholder="0x…" aria-describedby="hash-hint hash-error" required>
+              <button id="clear" type="button" class="input-action" aria-label="Clear the transaction hash" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+              </button>
+              <button id="paste" type="button" class="ghost">Paste</button>
+            </div>
+            <p id="hash-hint" class="hint">0x followed by 64 hexadecimal characters (66 characters in total).</p>
+            <p id="hash-error" class="field-error" hidden></p>
+          </div>
+
+          <button id="inspect" type="submit" class="button button-primary button-block">
+            <span class="spinner" aria-hidden="true"></span>
+            <span class="button-label">Inspect transaction</span>
+          </button>
+          <p class="shortcut-hint">Press <kbd>/</kbd> to jump to the hash field, <kbd>Enter</kbd> to inspect.</p>
+        </form>
+
+        <div class="area-main">
+        <section id="empty-state" class="card empty-state">
+          <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></span>
+          <h2 class="empty-title">No transaction inspected yet</h2>
+          <p class="empty-text">Paste a transaction hash and press Inspect. You will see its status, the block that included it and the fee it paid.</p>
+          <ol class="empty-flow" aria-label="What is checked">
+            <li>Hash format</li>
+            <li>Chain ID</li>
+            <li>Receipt</li>
+            <li>Transaction</li>
+          </ol>
+        </section>
+
+        <section id="result" class="card result" aria-labelledby="badge" aria-busy="false" hidden>
+          <div id="status" class="status">
+            <span id="status-icon" class="status-icon" aria-hidden="true"></span>
+            <div class="status-text">
+              <p class="status-heading"><span id="badge" class="status-label"></span><code id="status-code" class="status-code"></code></p>
+              <p id="message" class="status-message"></p>
+            </div>
+            <span id="status-network" class="chip" hidden></span>
+          </div>
+
+          <ol id="steps" class="steps" aria-label="Transaction progress" hidden>
+            <li data-step="0"><span class="step-dot" aria-hidden="true"></span><span class="step-name">Signed &amp; sent</span><span class="step-note"></span></li>
+            <li data-step="1"><span class="step-dot" aria-hidden="true"></span><span class="step-name">Included in block</span><span class="step-note"></span></li>
+            <li data-step="2"><span class="step-dot" aria-hidden="true"></span><span class="step-name">Executed</span><span class="step-note"></span></li>
+            <li data-step="3"><span class="step-dot" aria-hidden="true"></span><span class="step-name">Final status</span><span class="step-note"></span></li>
+          </ol>
+
+          <div id="fee" class="fee" hidden>
+            <p class="fee-title">Execution fee</p>
+            <p class="fee-value"><span id="fee-eth"></span> <span class="fee-unit">ETH</span></p>
+            <p id="fee-formula" class="fee-formula"></p>
+            <p id="fee-note" class="fee-note" hidden>A reverted transaction still pays for the gas it used.</p>
+          </div>
+
+          <div id="skeleton" class="skeleton" aria-hidden="true" hidden>
+            <span class="skeleton-line"></span><span class="skeleton-line short"></span><span class="skeleton-line"></span>
+          </div>
+
+          <dl id="details" class="details"></dl>
+
+          <div id="next-step" class="next-step" hidden>
+            <span class="next-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+            <div>
+              <p class="next-title">What you can do</p>
+              <p id="next-text" class="next-text"></p>
+            </div>
+          </div>
+
+          <label id="auto-refresh-row" class="toggle-row" hidden>
+            <input id="auto-refresh" type="checkbox">
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            <span>Refresh automatically every 15 s while pending <span id="auto-countdown" class="muted"></span></span>
+          </label>
+
+          <details id="raw" class="raw" hidden>
+            <summary>Raw API response</summary>
+            <pre id="raw-json" class="raw-json" tabindex="0"></pre>
+          </details>
+
+          <div class="result-footer">
+            <span id="checked-at" class="muted"></span>
+            <div class="actions">
+              <button id="share" type="button" class="button button-ghost" hidden>
+                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+                <span>Copy link</span>
+              </button>
+              <button id="fix-input" type="button" class="button button-secondary" hidden>Correct the hash</button>
+              <button id="retry" type="button" class="button button-secondary" hidden>Retry</button>
+            </div>
+          </div>
+        </section>
+
+        <details class="card legend">
+          <summary>What do the results mean?</summary>
+          <ul class="legend-grid">
+            <li class="tone-success"><span class="tone-dot" aria-hidden="true"></span><div><strong>Confirmed Success</strong><p>In a block, executed without error.</p></div></li>
+            <li class="tone-danger"><span class="tone-dot" aria-hidden="true"></span><div><strong>Confirmed Failure</strong><p>In a block, but execution reverted. The gas was still paid.</p></div></li>
+            <li class="tone-pending"><span class="tone-dot" aria-hidden="true"></span><div><strong>Pending</strong><p>The node knows it, but it is not in a block yet.</p></div></li>
+            <li class="tone-receipt"><span class="tone-dot" aria-hidden="true"></span><div><strong>Receipt unavailable</strong><p>In a block, but the node gave no receipt yet.</p></div></li>
+            <li class="tone-neutral"><span class="tone-dot" aria-hidden="true"></span><div><strong>Unknown on this network</strong><p>Not found: check the hash and the network.</p></div></li>
+            <li class="tone-lookup"><span class="tone-dot" aria-hidden="true"></span><div><strong>Lookup failed</strong><p>The node or the server could not answer.</p></div></li>
+            <li class="tone-invalid"><span class="tone-dot" aria-hidden="true"></span><div><strong>Invalid input</strong><p>Not a transaction hash; nothing was sent.</p></div></li>
+          </ul>
+        </details>
+        </div>
+
+        <div class="area-extras">
+          <section id="history" class="card side-card" aria-labelledby="history-title" hidden>
+            <div class="side-head">
+              <h2 id="history-title" class="side-title">Recent inspections</h2>
+              <button id="history-clear" type="button" class="link-button">Clear</button>
+            </div>
+            <ul id="history-list" class="history-list"></ul>
+            <p class="side-note">Kept only in this browser.</p>
+          </section>
+
+          <section class="card side-card" aria-labelledby="samples-title">
+            <div class="side-head">
+              <h2 id="samples-title" class="side-title">Try a sample response</h2>
+            </div>
+            <p class="side-note">No node needed: each link opens mock mode with the sample file of one state.</p>
+            <ul class="sample-list">
+              <li><a class="sample tone-success" href="/inspector?mock=confirmed_success&amp;hash=0x2222222222222222222222222222222222222222222222222222222222222222"><span class="tone-dot" aria-hidden="true"></span>Confirmed Success</a></li>
+              <li><a class="sample tone-danger" href="/inspector?mock=confirmed_failure&amp;hash=0x3333333333333333333333333333333333333333333333333333333333333333"><span class="tone-dot" aria-hidden="true"></span>Confirmed Failure</a></li>
+              <li><a class="sample tone-pending" href="/inspector?mock=pending&amp;hash=0x1111111111111111111111111111111111111111111111111111111111111111"><span class="tone-dot" aria-hidden="true"></span>Pending</a></li>
+              <li><a class="sample tone-receipt" href="/inspector?mock=receipt_unavailable&amp;hash=0x4444444444444444444444444444444444444444444444444444444444444444"><span class="tone-dot" aria-hidden="true"></span>Receipt unavailable</a></li>
+              <li><a class="sample tone-neutral" href="/inspector?mock=unknown&amp;hash=0x5555555555555555555555555555555555555555555555555555555555555555"><span class="tone-dot" aria-hidden="true"></span>Unknown</a></li>
+              <li><a class="sample tone-lookup" href="/inspector?mock=lookup_failed&amp;hash=0x6666666666666666666666666666666666666666666666666666666666666666"><span class="tone-dot" aria-hidden="true"></span>Lookup failed</a></li>
+              <li><a class="sample tone-invalid" href="/inspector?hash=0x1234"><span class="tone-dot" aria-hidden="true"></span>Invalid input</a></li>
+            </ul>
+          </section>
+        </div>
         </div>
       </div>
-
-      <ol id="steps" class="steps" hidden>
-        <li data-step="0"><span class="step-dot"></span><span class="step-name">Sent</span><span class="step-note"></span></li>
-        <li data-step="1"><span class="step-dot"></span><span class="step-name">In a block</span><span class="step-note"></span></li>
-        <li data-step="2"><span class="step-dot"></span><span class="step-name">Executed</span><span class="step-note"></span></li>
-      </ol>
-
-      <div id="fee" class="fee" hidden>
-        <p class="fee-title">Execution fee</p>
-        <p class="fee-value"><span id="fee-eth"></span> <span class="fee-unit">ETH</span></p>
-        <p id="fee-formula" class="fee-formula"></p>
-      </div>
-
-      <dl id="details" class="details"></dl>
-
-      <div class="result-footer">
-        <span id="checked-at" class="muted"></span>
-        <button id="retry" type="button" class="secondary" hidden>Retry</button>
-      </div>
-    </section>
-
-    <details class="card legend">
-      <summary>What do the results mean?</summary>
-      <ul>
-        <li><span class="tone tone-success"></span><strong>Confirmed Success</strong> — in a block, executed without error.</li>
-        <li><span class="tone tone-danger"></span><strong>Confirmed Failure</strong> — in a block, but execution reverted. The gas was still paid.</li>
-        <li><span class="tone tone-info"></span><strong>Pending</strong> — the node knows it, but it is not in a block yet.</li>
-        <li><span class="tone tone-warning"></span><strong>Receipt unavailable</strong> — in a block, but the node gave no receipt yet.</li>
-        <li><span class="tone tone-neutral"></span><strong>Unknown on this network</strong> — not found: check the hash and the network.</li>
-        <li><span class="tone tone-warning"></span><strong>Lookup failed</strong> — the node could not be reached.</li>
-        <li><span class="tone tone-danger"></span><strong>Invalid input</strong> — not a transaction hash.</li>
-      </ul>
-    </details>
-
-    <footer class="foot">Read-only: this tool only reads from the node. It never signs or sends a transaction.</footer>
+    </div>
   </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        <p class="footer-brand">DeFi Transaction Inspector</p>
+        <p class="footer-text">Reads the status, block, gas and fee of an Ethereum transaction. ESILV student project.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/inspector">Transaction Inspector</a>
+        <a href="/#how-it-works">How it works</a>
+      </nav>
+      <p class="footer-badge">Read-only · JSON-RPC</p>
+    </div>
+  </footer>
+
+  <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
   <script type="module" src="/app.js"></script>
 </body>
 </html>

@@ -64,6 +64,37 @@ Never write that an AI answer was used as is if we changed it.
 - **Proposed but left to the team (real prompts):** a security review (done as P3) and a V1 → V2
   revision of the decision table (done as P2).
 
+## Frontend redesign requests (assistant work, not one of P1-P3)
+
+- **Date:** 2026-12-04 — Claude Code, Claude Opus 5.5
+- **Prompts:**
+  1. A long structured prompt pasted by the team, titled
+     "MASTER PROMPT — DEFI TRANSACTION INSPECTOR / Complete Frontend Redesign, UX Engineering &
+     Functional Reliability" (role, audit first, 7 states, design system, landing page, accessibility,
+     security, test report with Passed / Failed / Not tested only). The full text was pasted in the
+     session; it is not stored in the repository.
+  2. "ameliore moi la page de transaction inspector , tu peux mieux faire partout"
+- **Technique:** structured prompt with role, constraints and required deliverables; then a short
+  open follow-up.
+- **What the audit found:** `frontend/mocks/*.json` existed but nothing served or used them; the server
+  only served `/`, `/app.js`, `/style.css` with CSP `default-src 'self'` (no inline script or style).
+- **Done:**
+  - home page on `/` and inspector on `/inspector` (same `index.html`, both routes added to the fixed
+    static list in `server.ts`);
+  - mock mode `/inspector?mock=<state>` (the 7 mock files added one by one to that list);
+  - all existing DOM ids kept, API contract unchanged;
+  - 4-step stepper that only marks confirmed facts, fee shown only when gasUsed × effectiveGasPrice
+    equals the fee in wei, out-of-order answers ignored, 25 s timeout;
+  - second request: two-column inspector, empty state, recent inspections (browser only), sample links,
+    next-step advice, opt-in auto-refresh for Pending (every 15 s), raw API response, copy link,
+    `/` shortcut.
+- **Checked by the assistant:** typecheck and 57/57 tests (`server.test.ts` extended for `/inspector`
+  and the mock routes); headless Chrome screenshots of the 7 states in mock mode, and of Pending,
+  Confirmed Success, Confirmed Failure and Unknown through the real API on Anvil, in light and dark
+  themes and at 390 px.
+- **Not tested:** keyboard navigation, clipboard copy, the `/` shortcut, the auto-refresh firing, live
+  HTTP 500 and timeout paths.
+
 ## P2 — Decision table (V1 → V2), then `inspect()` implementation (prompt chain)
 
 - **Date:** 2026-12-01 (TD8), each run in a new conversation

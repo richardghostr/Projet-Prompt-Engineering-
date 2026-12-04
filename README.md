@@ -57,7 +57,12 @@ Terminal 2 — API and frontend:
 npm start
 ```
 
-Open http://127.0.0.1:3001, pick "Anvil (local)", paste a hash, click **Inspect**.
+Open http://127.0.0.1:3001 (home page), then **Inspect a transaction** (or go straight to
+http://127.0.0.1:3001/inspector), pick "Anvil (local)", paste a hash, click **Inspect**.
+
+Without a node, `http://127.0.0.1:3001/inspector?mock=<state>` makes every inspection return the
+sample file `frontend/mocks/<state>.json` (clearly labelled on screen as not live), for example
+`?mock=receipt_unavailable`. Adding `&hash=0x…` pre-fills the field and runs the inspection once.
 
 ## Test
 

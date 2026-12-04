@@ -12,11 +12,23 @@ import { validateInspectRequest } from './validation.ts';
 const MAX_BODY_BYTES = 4 * 1024;
 const FRONTEND_DIR = new URL('../../frontend/', import.meta.url);
 
+const MOCK_STATES = [
+  'confirmed_success', 'confirmed_failure', 'pending', 'receipt_unavailable',
+  'unknown', 'lookup_failed', 'invalid_input',
+] as const;
+
 // Fixed list of static files: no path built from the URL, so no path traversal.
+// "/" and "/inspector" are two views of the same page (switched in app.js).
+// The mocks are sample responses used by /inspector?mock=<state>.
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/inspector': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
+  ...Object.fromEntries(MOCK_STATES.map((state) => [
+    `/mocks/${state}.json`,
+    { file: `mocks/${state}.json`, type: 'application/json; charset=utf-8' },
+  ])),
 };
 
 const SECURITY_HEADERS = {

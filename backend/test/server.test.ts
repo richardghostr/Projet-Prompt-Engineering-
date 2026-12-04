@@ -89,6 +89,14 @@ test('frontend files are served, other paths are not', async () => {
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type') ?? '', /text\/html/);
   assert.equal((await fetch(`${base}/app.js`)).status, 200);
+  const inspectorPage = await fetch(`${base}/inspector`);
+  assert.equal(inspectorPage.status, 200);
+  assert.match(inspectorPage.headers.get('content-type') ?? '', /text\/html/);
+  const mock = await fetch(`${base}/mocks/pending.json`);
+  assert.equal(mock.status, 200);
+  assert.equal((await mock.json()).state, 'pending');
+  assert.equal((await fetch(`${base}/mocks/../../package.json`)).status, 404);
+  assert.equal((await fetch(`${base}/mocks/other.json`)).status, 404);
   assert.equal((await fetch(`${base}/../package.json`)).status, 404);
   assert.equal((await fetch(`${base}/.env`)).status, 404);
   assert.equal((await fetch(`${base}/api/inspect`)).status, 405);
