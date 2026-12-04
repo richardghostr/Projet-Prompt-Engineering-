@@ -123,7 +123,7 @@ backend/src/
   rpc.ts          viem clients (5 s timeout, no automatic retry)
   server.ts       HTTP server: POST /api/inspect, GET /api/networks, static frontend
 backend/test/     node --test suites + Anvil integration tests
-frontend/         index.html, app.js, style.css; mocks/ = one example response per state
+frontend/         index.html, app.js, style.css, favicon.svg; mocks/ = one example response per state
 scripts/          fixtures.sh (Anvil demo transactions), package.ts (submission ZIP)
 .github/          CI workflow (GitHub Actions)
 docs/             decision table, architecture diagrams, acceptance tests, prompt log

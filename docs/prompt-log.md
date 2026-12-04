@@ -94,8 +94,9 @@ Never write that an AI answer was used as is if we changed it.
 - **Not tested:** keyboard navigation, clipboard copy, the `/` shortcut, the auto-refresh firing, live
   HTTP 500 and timeout paths.
 - **Animation and polish pass** (prompts 3 and 4 in the same file, a later session):
-  - Constraints found first: fixed static file list and CSP `default-src 'self'`, so no library,
-    web font or new file; JS only sets CSS custom properties through the CSSOM. No backend change.
+  - Constraints found first: fixed static file list and CSP `default-src 'self'`, so no library or
+    web font; JS only sets CSS custom properties through the CSSOM. One backend line (prompt 5):
+    `/favicon.svg` added to the static list, with a check in `server.test.ts`.
   - Home: network-graph canvas behind the hero (runs only while visible), gradient headline, staggered
     entrance, animated "Demo" journey card (illustrative random hash, checks light up in order),
     stats strip with count-up, scroll-reveal sections, pointer spotlight and tilt on cards, rotating
@@ -110,8 +111,26 @@ Never write that an AI answer was used as is if we changed it.
   mode, served by a static preview with the same CSP (Node 24 was not available on that machine).
   The 390 px screenshot was cut on the right for both the old and the new version: a headless window
   size limit, not a layout change.
-- **Not tested (animation pass):** `npm test` and `npm run typecheck` (Node 20 only; no backend file
-  changed), the real API on Anvil, light theme, reduced-motion mode, Firefox/Safari, a real phone.
+- **Not tested (animation pass, first version):** `npm test` and `npm run typecheck` locally (Node 20
+  only; CI ran them and passed), the real API on Anvil, Firefox/Safari, a real phone.
+- **Review pass (prompt 5):** the assistant re-read its own diff and tested with a Chrome DevTools
+  Protocol script (true 390 px mobile emulation, forced light/dark, reduced motion, print media,
+  scripted typing/clicks, console and CSP error capture). Found and fixed:
+  - the CSS that replaced the default view transition for the theme switch also cancelled the
+    cross-fade between "/" and "/inspector" (now scoped to a class set only during the switch);
+  - printing the home page before scrolling printed most sections blank (reveal styles; print
+    stylesheet added, checked: 0 hidden sections in print media);
+  - a 404 on `/favicon.ico` on every page load (SVG favicon added);
+  - `will-change` kept on tilt cards at all times, `filter: blur()` animated on large blocks, one
+    animation frame per pointer event, hero network rebuilt on every mobile address-bar resize;
+  - step labels appearing before their step in the result animation.
+  - Added: a countdown bar for the Pending auto-refresh, and the hero backdrop on the inspector.
+- **Checked by the assistant (review pass):** no console or CSP error on either view; no horizontal
+  overflow at 390 px; under reduced motion nothing is hidden, icons are fully drawn and the fee is
+  exact at once; invalid input shakes and shows the error; the fee ends on `0.000042` after the
+  animation; the countdown bar starts and stops with the toggle; 60 frames/s on the home page
+  (headless, no GPU).
+- **Not tested (review pass):** the real API on Anvil, Firefox/Safari, a real phone, a screen reader.
 
 ## P2 — Decision table (V1 → V2), then `inspect()` implementation (prompt chain)
 

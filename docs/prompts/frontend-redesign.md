@@ -1390,6 +1390,12 @@ pull request, record the request in this log). The answer:
 do all
 ```
 
+## Prompt 5 — review request after the pull request was opened
+
+```text
+you can do better take your time
+```
+
 ## Deviations from the prompt (what was done differently, and why)
 
 - **Section 16.B** asked for the complete files in the answer. They were written directly into the
