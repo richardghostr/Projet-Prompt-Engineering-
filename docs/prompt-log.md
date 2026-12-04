@@ -131,6 +131,36 @@ Never write that an AI answer was used as is if we changed it.
   animation; the countdown bar starts and stops with the toggle; 60 frames/s on the home page
   (headless, no GPU).
 - **Not tested (review pass):** the real API on Anvil, Firefox/Safari, a real phone, a screen reader.
+- **Motion v2 (prompt 6):**
+  - Research first (web search): motion should confirm actions, show progress or guide the eye,
+    UI transitions around 200–300 ms and exits shorter than entrances, never motion alone for
+    meaning (NN/g, Toptal, Colorado DCS design tokens); interactive 3D heroes are now common on
+    product pages (Muzli, Lovable); same-document View Transitions are Baseline since Firefox 144
+    (web.dev).
+  - Home ↔ Inspector now change in the page (History API) with a View Transition: the nav stays,
+    the old page recedes, the new one rises, the clicked call-to-action morphs into the inspector
+    form and back; links with a query string (mock mode) still load a full page. Focus moves to the
+    new page's heading. Fallback without the API: a simple rise; with reduced motion: instant.
+  - Hero: isometric "simulated chain" on canvas (transactions fly from a mempool into the forming
+    block, the block seals, the chain advances; pointer parallax and hover lift), words of the
+    title rise one by one, "Clearly." decodes from hex characters.
+  - Odometer stats, preview card with Success / Failure / Pending tabs (autoplay that stops once the
+    user picks a tab, arrow keys per the WAI-ARIA tabs pattern), "How it works" as a scroll story
+    with a sticky card, state cards that flip in and animate their own icon on hover, magnetic
+    buttons, sliding nav indicator; inspector: particle burst on success, glitch on failure,
+    scanning line while loading.
+  - Content fix found while building the story card: the home page listed `eth_getTransactionByHash`
+    before the receipt; `backend/src/inspector.ts` calls `eth_chainId`, then the receipt, then the
+    transaction only without a receipt. The card now follows that order.
+- **Checked by the assistant (motion v2):** with the DevTools Protocol script: no console or CSP
+  error; navigation without reload (a page marker survives), back/forward, focus on the new
+  heading, mock links still reload; blocks seal and the counter advances; odometer targets and
+  screen-reader text; tabs by click and arrow keys, autoplay stops after user input; story step and
+  card item match at each step; success burst cleaned up; 0 hidden sections after scrolling, in
+  print and with reduced motion; no horizontal scroll at 390 px; screenshots in light, dark and
+  mobile.
+- **Not tested (motion v2):** Firefox/Safari (only Chrome was available), a real phone, a screen
+  reader, the real API on Anvil in the browser.
 
 ## P2 — Decision table (V1 → V2), then `inspect()` implementation (prompt chain)
 

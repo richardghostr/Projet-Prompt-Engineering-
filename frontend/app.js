@@ -76,6 +76,7 @@ const app = {
   networks: [],           // public network list from /api/networks
   mockState: null,        // set by ?mock=<state>: answers come from /mocks/<state>.json
   autoTimer: null,        // pending auto-refresh countdown
+  view: null,             // 'home' or 'inspector', the view on screen
 };
 
 const REQUEST_TIMEOUT_MS = 25_000; // server: 5 s per RPC call, up to 4 calls
@@ -225,6 +226,7 @@ function currentView() {
 }
 
 function showView(view) {
+  app.view = view;
   viewHome.hidden = view !== 'home';
   viewInspector.hidden = view !== 'inspector';
   document.title = view === 'inspector'
@@ -234,6 +236,7 @@ function showView(view) {
     if (link.dataset.nav === view) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  moveNavIndicator();
 }
 
 // ===================================================================
@@ -621,6 +624,7 @@ function renderResult(result, { local = false, body = null, elapsedMs = null } =
   app.lastState = result.state;
 
   renderStatus(result.state, result.label, result.message, result.network);
+  if (!local) celebrate(result.state);
   renderStepper(result);
   renderFee(result);
   renderMetadata(result);
@@ -660,6 +664,7 @@ function setBusy(busy) {
   inspectButton.disabled = busy;
   retryButton.disabled = busy;
   inspectButton.classList.toggle('is-busy', busy);
+  hashInput.closest('.input-wrap').classList.toggle('is-scanning', busy);
   inspectButton.querySelector('.button-label').textContent = busy ? 'Inspecting…' : 'Inspect transaction';
 }
 
@@ -897,13 +902,14 @@ fixInputButton.addEventListener('click', () => {
 // ===================================================================
 // 16. Motion (decorative only; nothing here changes data or behaviour)
 // - Off when the user prefers reduced motion: content is then shown as is.
-// - CSP-safe: only CSS custom properties are set through the CSSOM.
+// - CSP-safe: only CSS custom properties / CSSOM styles are set from JS.
 // ===================================================================
 
 const canAnimate = () => !reducedMotion.matches;
 const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+const wideScreen = window.matchMedia('(min-width: 1024px)');
 
-// Restart a one-shot CSS animation class (shake, pop…).
+// Restart a one-shot CSS animation class (shake, pop, glitch…).
 function replayAnimation(node, className) {
   if (!node || !canAnimate()) return;
   node.classList.remove(className);
@@ -915,7 +921,7 @@ function replayAnimation(node, className) {
 // Digits resolve from left to right into the final text. The final text is
 // always written last, unchanged, with textContent.
 const scrambles = new WeakMap();
-function scrambleText(node, finalText, duration = 750) {
+function scrambleText(node, finalText, duration = 750, alphabet = '0123456789', keep = /[^\d]/) {
   cancelAnimationFrame(scrambles.get(node));
   node.textContent = finalText;
   if (!canAnimate()) return;
@@ -932,7 +938,7 @@ function scrambleText(node, finalText, duration = 750) {
     let text = '';
     for (let i = 0; i < finalText.length; i += 1) {
       const char = finalText[i];
-      text += i < settled || !/\d/.test(char) ? char : String(Math.floor(Math.random() * 10));
+      text += i < settled || keep.test(char) ? char : alphabet[Math.floor(Math.random() * alphabet.length)];
     }
     node.textContent = text;
     scrambles.set(node, requestAnimationFrame(frame));
@@ -940,22 +946,114 @@ function scrambleText(node, finalText, duration = 750) {
   scrambles.set(node, requestAnimationFrame(frame));
 }
 
-function countUp(node) {
-  const target = Number(node.dataset.count);
-  if (!Number.isInteger(target) || target <= 0 || !canAnimate()) return;
-  const start = performance.now();
-  const duration = 1100;
-  const frame = (now) => {
-    const progress = Math.min(1, (now - start) / duration);
-    const eased = 1 - (1 - progress) ** 3;
-    node.textContent = String(Math.round(target * eased));
-    if (progress < 1) requestAnimationFrame(frame);
-  };
-  node.textContent = '0';
-  requestAnimationFrame(frame);
+// Runs a callback only while an element is on screen and the tab is visible.
+function whileVisible(node, onChange) {
+  if (!('IntersectionObserver' in window)) {
+    onChange(true);
+    return;
+  }
+  let onScreen = false;
+  const notify = () => onChange(onScreen && !document.hidden);
+  new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting;
+    notify();
+  }).observe(node);
+  document.addEventListener('visibilitychange', notify);
 }
 
-// Scroll progress bar + nav shadow.
+// ---------- page changes: "/" <-> "/inspector" without reloading ----------
+
+const VIEW_PATHS = { '/': 'home', '/inspector': 'inspector' };
+
+function moveNavIndicator() {
+  const indicator = $('.nav-indicator');
+  const current = indicator?.parentElement.querySelector('[aria-current="page"]');
+  if (!indicator) return;
+  if (!current) {
+    indicator.style.setProperty('--nav-o', '0');
+    return;
+  }
+  indicator.style.setProperty('--nav-x', `${current.offsetLeft}px`);
+  indicator.style.setProperty('--nav-w', `${current.offsetWidth}px`);
+  indicator.style.setProperty('--nav-o', '1');
+  // no slide on the very first placement
+  if (!indicator.classList.contains('is-ready')) requestAnimationFrame(() => indicator.classList.add('is-ready'));
+}
+
+// Links handled in the page: same origin, one of the two views, and no query
+// string on either side (mock mode and pre-filled links keep a full page load).
+function inPageTarget(link, event) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+  if ((link.target && link.target !== '_self') || link.hasAttribute('download')) return null;
+  const url = new URL(link.href, location.href);
+  if (url.origin !== location.origin || !(url.pathname in VIEW_PATHS)) return null;
+  if (url.search || location.search) return null;
+  if (VIEW_PATHS[url.pathname] === app.view) return null; // same view: native anchor scrolling
+  return url;
+}
+
+function scrollForUrl(url) {
+  const target = url.hash ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null;
+  if (target) target.scrollIntoView({ behavior: 'instant', block: 'start' });
+  else window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+async function navigate(url, { push, source = null }) {
+  const view = VIEW_PATHS[url.pathname];
+  if (!view || view === app.view) return;
+  if (push) history.pushState(null, '', url.pathname + url.hash);
+  const swap = () => {
+    showView(view);
+    scrollForUrl(url);
+    enterView(view);
+  };
+
+  if (!canAnimate()) {
+    swap();
+  } else if (!document.startViewTransition) {
+    swap();
+    replayAnimation(view === 'home' ? viewHome : viewInspector, 'is-entering');
+  } else {
+    // Shared element: the clicked call-to-action morphs into the inspector form,
+    // and the form morphs back into the hero button on the way home (top of page only).
+    const morph = view === 'inspector'
+      ? (source?.classList.contains('button-primary') ? source : null)
+      : (url.hash ? null : $('.hero .button-primary'));
+    morph?.classList.add('vt-entry');
+    root.classList.add('nav-transition', view === 'inspector' ? 'nav-forward' : 'nav-back');
+    const transition = document.startViewTransition(swap);
+    try {
+      await transition.finished;
+    } finally {
+      root.classList.remove('nav-transition', 'nav-forward', 'nav-back');
+      morph?.classList.remove('vt-entry');
+    }
+  }
+  const heading = view === 'home' ? $('.hero-title') : $('.page-title');
+  heading?.focus({ preventScroll: true }); // keyboard and screen-reader users land on the new page
+  announce(document.title);
+}
+
+function initRouting() {
+  document.addEventListener('click', (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    const url = link ? inPageTarget(link, event) : null;
+    if (!url) return;
+    event.preventDefault();
+    navigate(url, { push: true, source: link });
+  });
+  window.addEventListener('popstate', () => {
+    if (location.search) {
+      location.reload();
+      return;
+    }
+    navigate(new URL(location.href), { push: false });
+  });
+}
+
+// ---------- scroll progress, nav shadow, story progress ----------
+
+const scrollListeners = [];
 function initScrollEffects() {
   const nav = $('#nav');
   let queued = false;
@@ -964,27 +1062,31 @@ function initScrollEffects() {
     const max = document.documentElement.scrollHeight - innerHeight;
     root.style.setProperty('--scroll', String(max > 0 ? Math.min(1, scrollY / max) : 0));
     nav.classList.toggle('is-scrolled', scrollY > 8);
+    for (const listener of scrollListeners) listener();
   };
-  addEventListener('scroll', () => {
-    if (!queued) {
-      queued = true;
-      requestAnimationFrame(update);
-    }
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(update);
+  };
+  addEventListener('scroll', queue, { passive: true });
+  addEventListener('resize', () => {
+    queue();
+    moveNavIndicator();
   }, { passive: true });
-  addEventListener('resize', update, { passive: true });
   update();
 }
 
-// Sections fade in when they reach the viewport. Without JS (or with reduced
-// motion) everything is visible: the hidden state needs .motion-ready.
+// ---------- scroll reveal ----------
+
 function revealed(node) {
   node.classList.add('is-visible');
-  node.querySelectorAll('.count[data-count]').forEach(countUp);
-  node.querySelectorAll('.scramble[data-final]').forEach((n) => scrambleText(n, n.dataset.final, 1100));
+  node.querySelectorAll('.odo-strip').forEach((strip) => strip.style.setProperty('--d', strip.dataset.target));
   setTimeout(() => {
-    const groups = [node, ...node.querySelectorAll('.reveal-stagger')];
-    for (const group of groups) if (group.classList.contains('reveal-stagger')) group.classList.add('is-settled');
-  }, 1400);
+    for (const group of [node, ...node.querySelectorAll('.reveal-stagger')]) {
+      if (group.classList.contains('reveal-stagger')) group.classList.add('is-settled');
+    }
+  }, 1500);
 }
 
 function initReveal() {
@@ -1007,7 +1109,30 @@ function initReveal() {
   nodes.forEach((node) => observer.observe(node));
 }
 
-// Cards follow the pointer: a soft spotlight, and a slight 3D tilt on .tilt.
+// ---------- odometer: each digit rolls on its own strip ----------
+
+function initOdometers() {
+  if (!canAnimate()) return;
+  document.querySelectorAll('.count[data-count]').forEach((node) => {
+    const value = node.dataset.count;
+    if (!/^\d+$/.test(value)) return;
+    const odometer = element('span', 'odometer');
+    odometer.setAttribute('aria-hidden', 'true');
+    [...value].forEach((digit, column) => {
+      const strip = element('span', 'odo-strip');
+      for (let i = 0; i < 20; i += 1) strip.append(element('span', '', String(i % 10)));
+      strip.style.setProperty('--c', String(column));
+      strip.dataset.target = String(10 + Number(digit)); // always at least one full turn
+      const col = element('span', 'odo-col');
+      col.append(strip);
+      odometer.append(col);
+    });
+    node.replaceChildren(odometer, element('span', 'sr-only', value));
+  });
+}
+
+// ---------- pointer effects: spotlight, tilt, magnetic buttons, hero glow ----------
+
 function initPointerEffects() {
   if (!finePointer.matches) return;
   let pending = null;
@@ -1025,14 +1150,27 @@ function initPointerEffects() {
         card.style.setProperty('--mx', `${clientX - box.left}px`);
         card.style.setProperty('--my', `${clientY - box.top}px`);
       }
-      const tilt = canAnimate() ? target.closest('.tilt') : null;
+      if (!canAnimate()) return;
+      const tilt = target.closest('.tilt');
       if (tilt) {
         const box = tilt.getBoundingClientRect();
-        const px = (clientX - box.left) / box.width - 0.5;
-        const py = (clientY - box.top) / box.height - 0.5;
         tilt.classList.add('is-tilting');
-        tilt.style.setProperty('--ry', `${(px * 7).toFixed(2)}deg`);
-        tilt.style.setProperty('--rx', `${(-py * 7).toFixed(2)}deg`);
+        tilt.style.setProperty('--ry', `${(((clientX - box.left) / box.width - 0.5) * 7).toFixed(2)}deg`);
+        tilt.style.setProperty('--rx', `${(-((clientY - box.top) / box.height - 0.5) * 7).toFixed(2)}deg`);
+      }
+      const magnet = target.closest('.magnetic');
+      if (magnet) {
+        const box = magnet.getBoundingClientRect();
+        magnet.classList.add('is-pulled');
+        magnet.style.setProperty('--mgx', `${((clientX - box.left - box.width / 2) * 0.2).toFixed(1)}px`);
+        magnet.style.setProperty('--mgy', `${((clientY - box.top - box.height / 2) * 0.3).toFixed(1)}px`);
+      }
+      const hero = target.closest('.hero');
+      if (hero) {
+        const box = hero.getBoundingClientRect();
+        const glow = hero.querySelector('.hero-glow');
+        glow.style.setProperty('--gx', `${(((clientX - box.left) / box.width) * 100).toFixed(1)}%`);
+        glow.style.setProperty('--gy', `${(((clientY - box.top) / box.height) * 100).toFixed(1)}%`);
       }
     });
   }, { passive: true });
@@ -1043,224 +1181,672 @@ function initPointerEffects() {
       tilt.style.setProperty('--ry', '0deg');
     });
   });
+  document.querySelectorAll('.magnetic').forEach((magnet) => {
+    magnet.addEventListener('pointerleave', () => {
+      magnet.classList.remove('is-pulled');
+      magnet.style.setProperty('--mgx', '0px');
+      magnet.style.setProperty('--mgy', '0px');
+    });
+  });
 }
 
-// Runs a callback only while an element is on screen and the tab is visible.
-function whileVisible(node, onChange) {
-  let onScreen = false;
-  const notify = () => onChange(onScreen && !document.hidden);
-  new IntersectionObserver(([entry]) => {
-    onScreen = entry.isIntersecting;
-    notify();
-  }).observe(node);
-  document.addEventListener('visibilitychange', notify);
+// ---------- hero headline: words rise, "Clearly." decodes from hex ----------
+
+function splitHeadline() {
+  const title = $('.hero-title');
+  if (!title || !canAnimate() || title.classList.contains('is-split')) return;
+  title.setAttribute('aria-label', title.textContent.replace(/\s+/g, ' ').trim());
+  let index = 0;
+  const word = (text) => {
+    const outer = element('span', 'word');
+    outer.setAttribute('aria-hidden', 'true');
+    const inner = element('span', 'word-inner', text);
+    inner.style.setProperty('--i', String(index));
+    index += 1;
+    outer.append(inner);
+    return outer;
+  };
+  const source = title.querySelector('[data-split]');
+  const words = source.textContent.trim().split(/\s+/);
+  source.replaceChildren(...words.flatMap((text, i) => (i ? [document.createTextNode(' '), word(text)] : [word(text)])));
+  const accent = title.querySelector('[data-decode]');
+  const finalText = accent.textContent;
+  const accentWord = word(finalText);
+  accent.replaceChildren(accentWord);
+  title.classList.add('is-split');
+  setTimeout(() => scrambleText(accentWord.firstChild, finalText, 900, '0123456789abcdef', /[^A-Za-z]/), 120 + (index - 1) * 70);
 }
 
-// Hero background: drifting nodes linked like a peer-to-peer network, with
-// small packets travelling along the links.
-function initHeroCanvas() {
-  const canvas = $('#hero-canvas');
-  const hero = $('#hero');
-  if (!canvas || !hero || !canAnimate() || !('IntersectionObserver' in window)) return;
-  const ctx = canvas.getContext('2d');
+// ---------- hero scene: an isometric chain of blocks being produced ----------
+// Simulated and labelled as such: pending transactions float in a "mempool",
+// fly into the forming block, the block seals and the chain advances.
+
+function initChainScene() {
+  const canvas = $('#chain-canvas');
+  const scene = canvas?.closest('.chain-scene');
+  const ctx = canvas?.getContext('2d');
   if (!ctx) return;
+  const hudBlock = $('#hud-block');
 
-  const LINK = 140;
+  const SPACING = 1.8;           // distance between blocks, in block sizes
+  const TX_PER_BLOCK = 8;
+  const VISIBLE = 6;
+  const COS = Math.cos(Math.PI / 6);
+  const SIN = Math.sin(Math.PI / 6);
+
   let width = 0;
   let height = 0;
-  let nodes = [];
-  let packets = [];
+  let unit = 30;
+  let origin = { x: 0, y: 0 };
   let colors = {};
-  let pointer = null;
   let running = false;
   let frameCount = 0;
+  let last = performance.now();
+  let number = 18_402_117;
+  let offset = 0;                 // eases back to 0 after each seal: the chain slides
+  let offsetFrom = 0;
+  let offsetStart = 0;
+  let pickTimer = 0;
+  let pointer = null;
+  let parallax = { x: 0, y: 0 };
+
+  const blocks = [];              // [0] is the forming block, then sealed, newest first
+  const txs = [];
 
   const readColors = () => {
     const css = getComputedStyle(root);
     colors = {
-      node: css.getPropertyValue('--accent').trim(),
-      link: css.getPropertyValue('--accent').trim(),
-      packet: css.getPropertyValue('--accent-2').trim(),
+      a: css.getPropertyValue('--accent').trim(),
+      b: css.getPropertyValue('--accent-2').trim(),
+      c: css.getPropertyValue('--accent-3').trim(),
+      text: css.getPropertyValue('--on-accent').trim(),
+      dark: effectiveTheme() === 'dark',
     };
   };
 
-  // Mobile browsers fire "resize" when the address bar shows or hides: the
-  // network is only rebuilt when the width changes, otherwise nodes are kept.
+  // world (x along the chain, y depth, z up) -> screen
+  const project = (x, y, z, depth = 1) => ({
+    x: origin.x + (x + y) * COS * unit + parallax.x * depth,
+    y: origin.y + (y - x) * SIN * unit - z * unit + parallax.y * depth,
+  });
+
+  const newTx = (fade = true) => ({
+    x: -0.7 + Math.random() * 2.6,
+    y: -1.0 + Math.random() * 2.6,
+    z: 1.9 + Math.random() * 1.3,
+    phase: Math.random() * Math.PI * 2,
+    born: fade ? performance.now() : 0,
+    flight: null,
+  });
+
+  const newBlock = () => ({ fill: 0, sealedAt: 0, bornAt: performance.now(), lift: 0, n: number + 1 });
+
   const resize = () => {
     const ratio = Math.min(devicePixelRatio || 1, 2);
-    const widthChanged = hero.clientWidth !== width;
-    width = hero.clientWidth;
-    height = hero.clientHeight;
+    width = scene.clientWidth;
+    height = scene.clientHeight;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    if (!widthChanged) {
-      for (const n of nodes) n.y = Math.min(n.y, height);
-      return;
-    }
-    const count = Math.max(16, Math.min(56, Math.round((width * height) / 18000)));
-    nodes = Array.from({ length: count }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      vx: (Math.random() - 0.5) * 0.35,
-      vy: (Math.random() - 0.5) * 0.35,
-      r: 1.2 + Math.random() * 1.8,
-    }));
-    packets = [];
+    unit = Math.max(22, Math.min(width, height * 1.2) / 8.6);
+    origin = { x: width * 0.6, y: height * 0.5 };
   };
 
-  const draw = () => {
-    if (!running) return;
+  const reset = () => {
+    blocks.length = 0;
+    blocks.push(newBlock());
+    for (let i = 1; i <= VISIBLE; i += 1) blocks.push({ fill: 1, sealedAt: 1, bornAt: 0, lift: 0, n: number - i + 1 });
+    txs.length = 0;
+    for (let i = 0; i < 22; i += 1) txs.push(newTx(false));
+    hudBlock.textContent = `#${number.toLocaleString('en-US')}`;
+  };
+
+  const face = (points, fill, alpha) => {
+    ctx.beginPath();
+    points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+
+  const shade = (points, tint, alpha) => face(points, tint, alpha);
+
+  // One cube: top, front (+y) and left (-x) faces are the visible ones.
+  const cube = (x, z, size, { alpha = 1, fillLevel = 1, wire = false, flash = 0, hover = 0 }) => {
+    const s = size;
+    const o = (1 - s) / 2;
+    const P = (dx, dy, dz) => project(x + o + dx * s, o + dy * s, z + dz * s);
+    const top = [P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1)];
+    const front = [P(0, 1, 0), P(1, 1, 0), P(1, 1, 1), P(0, 1, 1)];
+    const left = [P(0, 0, 0), P(0, 1, 0), P(0, 1, 1), P(0, 0, 1)];
+
+    if (wire) {
+      // forming block: glass shell + the transactions it already holds
+      face(top, colors.b, 0.08 * alpha);
+      face(front, colors.a, 0.06 * alpha);
+      face(left, colors.a, 0.1 * alpha);
+      if (fillLevel > 0) {
+        const L = (dx, dy, dz) => project(x + o + dx * s, o + dy * s, z + dz * s * fillLevel);
+        const lt = [L(0, 0, 1), L(1, 0, 1), L(1, 1, 1), L(0, 1, 1)];
+        const lf = [L(0, 1, 0), L(1, 1, 0), L(1, 1, 1), L(0, 1, 1)];
+        const ll = [L(0, 0, 0), L(0, 1, 0), L(0, 1, 1), L(0, 0, 1)];
+        face(lf, colors.a, 0.55 * alpha);
+        shade(lf, '#000', 0.12 * alpha);
+        face(ll, colors.a, 0.55 * alpha);
+        shade(ll, '#000', 0.28 * alpha);
+        face(lt, colors.b, 0.6 * alpha);
+      }
+      ctx.globalAlpha = 0.9 * alpha;
+      ctx.strokeStyle = colors.b;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -frameCount * 0.3;
+      for (const f of [top, front, left]) {
+        ctx.beginPath();
+        f.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      return;
+    }
+
+    face(front, colors.a, alpha);
+    shade(front, '#000', 0.14 * alpha);
+    face(left, colors.a, alpha);
+    shade(left, '#000', 0.32 * alpha);
+    face(top, colors.a, alpha);
+    shade(top, colors.c, 0.35 * alpha);
+    shade(top, '#fff', (0.16 + hover * 0.25) * alpha);
+    if (flash > 0) {
+      for (const f of [top, front, left]) shade(f, '#fff', flash * 0.7 * alpha);
+    }
+    // crisp edges
+    ctx.globalAlpha = 0.35 * alpha;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+    for (const f of [top, front, left]) {
+      ctx.beginPath();
+      f.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.stroke();
+    }
+  };
+
+  // block number written on the top face, in the plane of the face
+  const label = (x, z, size, text, alpha) => {
+    const o = (1 - size) / 2;
+    const p = project(x + o + size * 0.5, o + size * 0.5, z + size);
+    const ratio = canvas.width / width;
+    const k = unit / 100;
+    ctx.save();
+    ctx.setTransform(ratio * COS * k, -ratio * SIN * k, ratio * COS * k, ratio * SIN * k, ratio * p.x, ratio * p.y);
+    ctx.globalAlpha = 0.9 * alpha;
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 21px ui-monospace, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  };
+
+  const link = (x1, x2, alpha) => {
+    const a = project(x1, 0.5, 0.5);
+    const b = project(x2, 0.5, 0.5);
+    ctx.globalAlpha = 0.5 * alpha;
+    ctx.strokeStyle = colors.b;
+    ctx.lineWidth = Math.max(2, unit * 0.08);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  };
+
+  const seal = (now) => {
+    const forming = blocks[0];
+    forming.sealedAt = now;
+    number += 1;
+    forming.n = number;
+    hudBlock.textContent = `#${number.toLocaleString('en-US')}`;
+    replayAnimation(hudBlock, 'is-bump');
+    blocks.unshift(newBlock());
+    if (blocks.length > VISIBLE + 2) blocks.pop();
+    offset = SPACING;
+    offsetFrom = SPACING;
+    offsetStart = now;
+  };
+
+  const ease = (t) => 1 - (1 - t) ** 3;
+
+  const draw = (now) => {
+    const dt = Math.min(64, now - last);
+    last = now;
     frameCount += 1;
-    if (frameCount % 60 === 1) readColors(); // follows theme changes
+    if (frameCount % 90 === 1) readColors();
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    for (const n of nodes) {
-      n.x += n.vx;
-      n.y += n.vy;
-      if (n.x < 0 || n.x > width) n.vx *= -1;
-      if (n.y < 0 || n.y > height) n.vy *= -1;
+    // smooth parallax towards the pointer
+    const target = pointer ? { x: (pointer.x / width - 0.5) * -18, y: (pointer.y / height - 0.5) * -12 } : { x: 0, y: 0 };
+    parallax.x += (target.x - parallax.x) * 0.06;
+    parallax.y += (target.y - parallax.y) * 0.06;
+
+    // chain slide after a seal
+    if (offset > 0) {
+      const t = Math.min(1, (now - offsetStart) / 1100);
+      offset = offsetFrom * (1 - ease(t));
     }
 
-    ctx.strokeStyle = colors.link;
-    ctx.lineWidth = 1;
-    for (let i = 0; i < nodes.length; i += 1) {
-      for (let j = i + 1; j < nodes.length; j += 1) {
-        const a = nodes[i];
-        const b = nodes[j];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (d > LINK) continue;
-        ctx.globalAlpha = (1 - d / LINK) * 0.22;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-        if (packets.length < 8 && Math.random() < 0.0006) packets.push({ a, b, t: 0 });
+    // pick a transaction and send it into the forming block
+    pickTimer += dt;
+    const forming = blocks[0];
+    const inFlight = txs.filter((t) => t.flight).length;
+    if (pickTimer > 420 && offset < 0.4 && forming.fill * TX_PER_BLOCK + inFlight < TX_PER_BLOCK) {
+      pickTimer = 0;
+      const candidates = txs.filter((t) => !t.flight && now - t.born > 600);
+      const tx = candidates[Math.floor(Math.random() * candidates.length)];
+      if (tx) tx.flight = { start: now, from: { x: tx.x, y: tx.y, z: tx.z + Math.sin(tx.phase) * 0.15 } };
+    }
+
+    // hover: the block under the pointer lifts a little
+    const hovered = pointer ? blocks.findIndex((b, i) => {
+      const x = -i * SPACING + offset;
+      const p = project(x + 0.5, 0.5, 1);
+      return Math.hypot(p.x - pointer.x, p.y - pointer.y) < unit * 0.75;
+    }) : -1;
+
+    // far (large x) to near (small x)
+    for (let i = 0; i < blocks.length; i += 1) {
+      const b = blocks[i];
+      const x = -i * SPACING + offset;
+      const fadeOut = Math.max(0, Math.min(1, (VISIBLE - i + offset / SPACING) / 1.2));
+      b.lift += ((i === hovered && i > 0 ? 0.18 : 0) - b.lift) * 0.15;
+      const z = b.lift;
+      if (i + 1 < blocks.length) link(x - SPACING + 0.5, x + 0.5, fadeOut);
+      if (i === 0) {
+        const grow = Math.min(1, (now - b.bornAt) / 700);
+        cube(x, z, 0.4 + 0.6 * ease(grow), { alpha: grow, fillLevel: b.fill, wire: true });
+      } else {
+        const flash = b.sealedAt > 1 ? Math.max(0, 1 - (now - b.sealedAt) / 600) : 0;
+        cube(x, z, 1, { alpha: fadeOut, flash, hover: b.lift / 0.18 });
+        label(x, z, 1, `#${String(b.n).slice(-4)}`, fadeOut);
       }
-      if (pointer) {
-        const a = nodes[i];
-        const d = Math.hypot(a.x - pointer.x, a.y - pointer.y);
-        if (d < LINK * 1.3) {
-          ctx.globalAlpha = (1 - d / (LINK * 1.3)) * 0.45;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(pointer.x, pointer.y);
-          ctx.stroke();
+    }
+
+    // mempool + transactions in flight (drawn last, they float in front)
+    const head = { x: offset + 0.5, y: 0.5, z: 0 };
+    for (let i = txs.length - 1; i >= 0; i -= 1) {
+      const t = txs[i];
+      let p;
+      let alpha = Math.min(1, t.born ? (now - t.born) / 800 : 1);
+      if (t.flight) {
+        const k = Math.min(1, (now - t.flight.start) / 750);
+        const e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
+        const destZ = forming.fill + 0.15;
+        p = project(
+          t.flight.from.x + (head.x - t.flight.from.x) * e,
+          t.flight.from.y + (head.y - t.flight.from.y) * e,
+          t.flight.from.z + (destZ - t.flight.from.z) * e + Math.sin(k * Math.PI) * 0.6,
+          1.4 - e * 0.4,
+        );
+        if (k >= 1) {
+          forming.fill = Math.min(1, forming.fill + 1 / TX_PER_BLOCK);
+          txs.splice(i, 1);
+          txs.push(newTx());
+          if (forming.fill >= 0.999) seal(now);
+          continue;
         }
+        alpha = 1;
+      } else {
+        t.phase += dt * 0.0012;
+        p = project(t.x + Math.cos(t.phase) * 0.12, t.y, t.z + Math.sin(t.phase) * 0.15, 1.6);
       }
-    }
-
-    ctx.fillStyle = colors.node;
-    for (const n of nodes) {
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.22 * alpha;
+      ctx.fillStyle = t.flight ? colors.b : colors.a;
       ctx.beginPath();
-      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, t.flight ? 7 : 5, 0, Math.PI * 2);
       ctx.fill();
-    }
-
-    ctx.fillStyle = colors.packet;
-    packets = packets.filter((p) => (p.t += 0.012) < 1);
-    for (const p of packets) {
-      const x = p.a.x + (p.b.x - p.a.x) * p.t;
-      const y = p.a.y + (p.b.y - p.a.y) * p.t;
-      ctx.globalAlpha = 0.25;
+      ctx.globalAlpha = 0.95 * alpha;
       ctx.beginPath();
-      ctx.arc(x, y, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.95;
-      ctx.beginPath();
-      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, t.flight ? 2.8 : 2.1, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    requestAnimationFrame(draw);
+    if (running) requestAnimationFrame(draw);
   };
 
-  hero.addEventListener('pointermove', (event) => {
-    const box = hero.getBoundingClientRect();
+  readColors();
+  resize();
+  reset();
+  if (!canAnimate()) {
+    // one still frame: the chain with a half-filled block
+    blocks[0].bornAt = -1e6;
+    blocks[0].fill = 0.5;
+    draw(performance.now());
+    return;
+  }
+  scene.addEventListener('pointermove', (event) => {
+    const box = canvas.getBoundingClientRect();
     pointer = { x: event.clientX - box.left, y: event.clientY - box.top };
   }, { passive: true });
-  hero.addEventListener('pointerleave', () => { pointer = null; });
+  scene.addEventListener('pointerleave', () => { pointer = null; });
   let resizeTimer = null;
   addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(resize, 150);
   }, { passive: true });
-
-  readColors();
-  resize();
-  whileVisible(hero, (visible) => {
+  whileVisible(scene, (visible) => {
     if (visible === running) return;
     running = visible;
-    if (running) requestAnimationFrame(draw);
+    if (running) {
+      last = performance.now();
+      requestAnimationFrame(draw);
+    }
   });
 }
 
-// Journey card: an illustrative hash is typed, then each check lights up in order.
-function initJourneyDemo() {
-  const list = $('#journey-list');
-  const hashNode = $('#journey-hash');
-  const card = list?.closest('.journey');
-  if (!list || !hashNode || !card) return;
-  const items = [...list.querySelectorAll('.journey-step')];
-  const SAMPLE = `0x${'2'.repeat(64)}`;
-  const display = (text) => (text.length > 30 ? `${text.slice(0, 8)}…${text.slice(-20)}` : text);
+// ---------- product preview: tabs that morph the sample card ----------
 
-  if (!canAnimate() || !('IntersectionObserver' in window)) {
-    hashNode.textContent = display(SAMPLE);
-    return;
-  }
+const SAMPLES = {
+  confirmed_success: {
+    message: 'Transaction included and executed successfully.',
+    hash: '0x2222…2222', block: '3', gasUsed: '21000', priceWei: '2000000000', feeWei: '42000000000000', feeEth: '0.000042',
+  },
+  confirmed_failure: {
+    message: 'Transaction included but execution reverted. The fee was still paid.',
+    hash: '0x3333…3333', block: '5', gasUsed: '21070', priceWei: '1875000000', feeWei: '39506250000000', feeEth: '0.00003950625',
+  },
+  pending: {
+    message: 'Transaction known by the node but not yet included in a block.',
+    hash: '0x1111…1111', block: null,
+  },
+};
 
-  let timers = [];
-  let active = false;
-  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
-  const stop = () => {
-    timers.forEach(clearTimeout);
-    timers = [];
+function initPreviewTabs() {
+  const segmented = $('.segmented');
+  const card = $('#preview-card');
+  if (!segmented || !card) return;
+  const tabs = [...segmented.querySelectorAll('[role="tab"]')];
+  const thumb = segmented.querySelector('.segmented-thumb');
+  const status = $('#preview-status');
+  const iconBox = $('#preview-icon');
+  const label = $('#preview-label');
+  const text = $('#preview-message');
+  const fee = $('#preview-fee');
+  const feeEthNode = $('#preview-fee-eth');
+  const formula = $('#preview-formula');
+  const list = $('#preview-details');
+  const waiting = element('div', 'preview-pending');
+  waiting.append(element('strong', '', 'No fee yet'), element('span', '', 'The fee is known once the transaction is included in a block.'));
+  waiting.hidden = true;
+  fee.after(waiting);
+
+  const AUTOPLAY_MS = 4500;
+  let current = 0;
+  let timer = null;
+  let visible = false;
+  let paused = false;
+  let stopped = !canAnimate();
+
+  const placeThumb = () => {
+    const tab = tabs[current];
+    thumb.style.setProperty('--seg-x', `${tab.offsetLeft}px`);
+    thumb.style.setProperty('--seg-w', `${tab.offsetWidth}px`);
   };
+
+  const detail = (term, value) => {
+    const dd = document.createElement('dd');
+    dd.append(element('span', 'mono', value));
+    list.append(element('dt', '', term), dd);
+  };
+
+  const render = (state) => {
+    const sample = SAMPLES[state];
+    status.className = `status tone-${TONE[state]}`;
+    iconBox.replaceChildren(icon(STATE_ICON[state]));
+    label.textContent = LABELS[state];
+    text.textContent = sample.message;
+    list.replaceChildren();
+    detail('Transaction hash', sample.hash);
+    if (sample.block) {
+      fee.hidden = false;
+      waiting.hidden = true;
+      scrambleText(feeEthNode, sample.feeEth, 700);
+      formula.textContent = `${groupDigits(sample.gasUsed)} gas × ${formatUnits(sample.priceWei, 9)} gwei = ${groupDigits(sample.feeWei)} wei`;
+      detail('Block', `#${sample.block}`);
+      detail('Gas used', groupDigits(sample.gasUsed));
+      detail('Effective gas price', `${formatUnits(sample.priceWei, 9)} gwei`);
+    } else {
+      fee.hidden = true;
+      waiting.hidden = false;
+      detail('Block', 'Not in a block yet');
+    }
+  };
+
+  const select = (index, { focus = false } = {}) => {
+    if (index === current && !focus) return;
+    current = (index + tabs.length) % tabs.length;
+    tabs.forEach((tab, i) => {
+      tab.setAttribute('aria-selected', String(i === current));
+      tab.tabIndex = i === current ? 0 : -1;
+    });
+    card.setAttribute('aria-labelledby', tabs[current].id);
+    if (focus) tabs[current].focus();
+    placeThumb();
+    const from = card.offsetHeight;
+    render(tabs[current].dataset.sample);
+    if (!canAnimate()) return;
+    const to = card.offsetHeight;
+    card.animate({ height: [`${from}px`, `${to}px`] }, { duration: 480, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    replayAnimation(card, 'is-changing');
+  };
+
+  const schedule = () => {
+    clearTimeout(timer);
+    const active = !stopped && visible && !paused;
+    segmented.classList.toggle('is-autoplay', active);
+    if (!active) return;
+    // restart the progress line under the selected tab
+    segmented.classList.remove('is-autoplay');
+    void segmented.offsetWidth;
+    segmented.classList.add('is-autoplay');
+    timer = setTimeout(() => {
+      select(current + 1);
+      schedule();
+    }, AUTOPLAY_MS);
+  };
+
+  segmented.style.setProperty('--autoplay', `${AUTOPLAY_MS}ms`);
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => {
+      stopped = true; // the user took control: no more autoplay
+      select(i);
+      schedule();
+    });
+  });
+  // WAI-ARIA tabs: arrows move between tabs, Home/End jump to the ends
+  segmented.addEventListener('keydown', (event) => {
+    const moves = { ArrowRight: current + 1, ArrowLeft: current - 1, Home: 0, End: tabs.length - 1 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    stopped = true;
+    select(moves[event.key], { focus: true });
+    schedule();
+  });
+  const preview = card.closest('.preview');
+  preview.addEventListener('pointerenter', () => { paused = true; schedule(); });
+  preview.addEventListener('pointerleave', () => { paused = false; schedule(); });
+  preview.addEventListener('focusin', () => { paused = true; schedule(); });
+  preview.addEventListener('focusout', () => { paused = false; schedule(); });
+  addEventListener('resize', placeThumb, { passive: true });
+  placeThumb();
+  whileVisible(preview, (isVisible) => {
+    visible = isVisible;
+    placeThumb();
+    schedule();
+  });
+}
+
+// ---------- "How it works": the inspection card follows the scroll ----------
+
+function initStory() {
+  const section = $('#how-it-works');
+  const list = $('#story-steps');
+  const journey = $('#journey-list');
+  const hashNode = $('#journey-hash');
+  if (!section || !list || !journey || !hashNode) return;
+  const steps = [...list.querySelectorAll('.step-card')];
+  const items = [...journey.querySelectorAll('.journey-step')];
+  const SAMPLE = `0x${'2'.repeat(64)}`;
+  const display = (value) => (value.length > 30 ? `${value.slice(0, 8)}…${value.slice(-20)}` : value);
   const randomHash = () => `0x${Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')}`;
 
-  const setStep = (index) => {
+  let typing = null;
+  let typedHash = null;
+  const typeHash = (hash) => {
+    clearTimeout(typing);
+    typedHash = hash;
+    let typed = 2;
+    const step = () => {
+      typed = Math.min(hash.length, typed + 3);
+      hashNode.textContent = display(hash.slice(0, typed));
+      if (typed < hash.length) typing = setTimeout(step, 30);
+    };
+    step();
+  };
+
+  let shown = -2;
+  const setItem = (index) => {
+    if (index === shown) return;
+    shown = index;
     items.forEach((item, i) => {
       item.classList.toggle('is-active', i === index);
       item.classList.toggle('is-done', i < index);
     });
-    list.style.setProperty('--journey', String(Math.max(0, index) / (items.length - 1)));
+    journey.classList.toggle('is-running', index >= 0);
+    journey.style.setProperty('--journey', String(Math.max(0, index) / (items.length - 1)));
+    if (index >= 0 && !typedHash) typeHash(randomHash());
+    if (index < 0) {
+      clearTimeout(typing);
+      typedHash = null;
+      hashNode.textContent = '0x';
+    }
   };
 
-  const cycle = () => {
-    stop();
-    list.classList.add('is-running');
-    setStep(-1);
-    const hash = randomHash();
-    let typed = 2;
-    hashNode.textContent = '0x';
-    const type = () => {
-      typed = Math.min(hash.length, typed + 3);
-      hashNode.textContent = display(hash.slice(0, typed));
-      if (typed < hash.length) later(type, 40);
-      else items.forEach((_, i) => later(() => setStep(i), 350 + i * 900));
-    };
-    later(type, 500);
-    later(cycle, 500 + 22 * 40 + 350 + items.length * 900 + 2600);
-  };
+  if (!canAnimate()) {
+    hashNode.textContent = display(SAMPLE);
+    return;
+  }
 
-  whileVisible(card, (visible) => {
-    if (visible === active) return;
-    active = visible;
-    if (active) cycle();
-    else stop();
+  // Wide screens: the card is sticky and follows the reader's position.
+  const track = () => {
+    if (!wideScreen.matches || app.view !== 'home') return;
+    const box = list.getBoundingClientRect();
+    const progress = Math.min(1, Math.max(0, (innerHeight * 0.55 - box.top) / box.height));
+    list.style.setProperty('--story', progress.toFixed(3));
+    const inView = box.top < innerHeight && box.bottom > 0;
+    section.classList.toggle('is-tracking', inView);
+    let active = -1;
+    steps.forEach((step, i) => {
+      if (step.getBoundingClientRect().top < innerHeight * 0.6) active = i;
+    });
+    steps.forEach((step, i) => {
+      step.classList.toggle('is-active', i === active);
+      step.classList.toggle('is-passed', i < active);
+    });
+    setItem(progress <= 0.02 ? -1 : Math.min(items.length - 1, Math.floor(progress * items.length)));
+  };
+  scrollListeners.push(track);
+
+  // Narrow screens: no sticky card, the demo plays on its own while visible.
+  let timers = [];
+  let looping = false;
+  const stopLoop = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+  };
+  const loop = () => {
+    stopLoop();
+    typedHash = null;
+    setItem(-1);
+    timers.push(setTimeout(() => {
+      typeHash(randomHash());
+      items.forEach((_, i) => timers.push(setTimeout(() => setItem(i), 700 + i * 900)));
+      timers.push(setTimeout(loop, 700 + items.length * 900 + 2400));
+    }, 400));
+  };
+  whileVisible(journey.closest('.journey'), (visible) => {
+    const shouldLoop = visible && !wideScreen.matches;
+    if (shouldLoop === looping) return;
+    looping = shouldLoop;
+    if (looping) loop();
+    else stopLoop();
   });
+  wideScreen.addEventListener('change', () => {
+    section.classList.remove('is-tracking');
+    steps.forEach((step) => step.classList.remove('is-active', 'is-passed'));
+    track();
+  });
+  track();
 }
 
-function initMotion(view) {
-  initScrollEffects();
-  initReveal();
-  initPointerEffects();
-  if (view === 'home') {
-    initHeroCanvas();
-    initJourneyDemo();
+// ---------- inspector feedback ----------
+
+function celebrate(state) {
+  if (!canAnimate()) return;
+  if (state === 'confirmed_success') {
+    const count = 16;
+    for (let i = 0; i < count; i += 1) {
+      const particle = element('span', 'burst');
+      particle.style.setProperty('--a', `${(i * 360) / count + Math.random() * 14}deg`);
+      particle.style.setProperty('--d', `${36 + Math.random() * 30}px`);
+      particle.style.animationDelay = `${220 + Math.random() * 80}ms`;
+      statusIcon.append(particle);
+    }
+    setTimeout(() => statusIcon.querySelectorAll('.burst').forEach((node) => node.remove()), 1400);
+  } else if (state === 'confirmed_failure' || state === 'lookup_failed') {
+    replayAnimation(statusBox, 'is-glitch');
   }
+}
+
+// ---------- set-up per view (each runs once) ----------
+
+const started = { home: false, inspector: false };
+
+function ensureHome() {
+  if (started.home) return;
+  started.home = true;
+  splitHeadline();
+  initChainScene();
+  initPreviewTabs();
+  initStory();
+}
+
+async function ensureInspector(options = {}) {
+  if (started.inspector) return;
+  started.inspector = true;
+  app.mockState = options.mockState ?? null;
+  if (app.mockState) {
+    mockBanner.hidden = false;
+    mockText.textContent =
+      `Mock mode: every inspection returns the sample file mocks/${app.mockState}.json. ` +
+      'This is not live blockchain data, and it is not saved in your history.';
+  }
+  await loadNetworks();
+  renderHistory();
+  if (options.network && networkById(options.network)) networkSelect.value = options.network;
+  // /inspector?hash=0x… pre-fills the field and runs the inspection once.
+  if (options.hash) {
+    hashInput.value = options.hash.trim();
+    updateCounter();
+    form.requestSubmit();
+  }
+}
+
+function enterView(view, options) {
+  if (view === 'home') ensureHome();
+  else ensureInspector(options);
 }
 
 // ===================================================================
@@ -1277,32 +1863,18 @@ function readUrlOptions() {
   };
 }
 
-async function start() {
+function start() {
   setTheme(readStoredTheme());
   const view = currentView();
   showView(view);
   updateCounter();
-  initMotion(view);
-  if (view !== 'inspector') return;
-
-  const options = readUrlOptions();
-  app.mockState = options.mockState;
-  if (app.mockState) {
-    mockBanner.hidden = false;
-    mockText.textContent =
-      `Mock mode: every inspection returns the sample file mocks/${app.mockState}.json. ` +
-      'This is not live blockchain data, and it is not saved in your history.';
-  }
-
-  await loadNetworks();
-  renderHistory();
-  if (options.network && networkById(options.network)) networkSelect.value = options.network;
-  // /inspector?hash=0x… pre-fills the field and runs the inspection once.
-  if (options.hash) {
-    hashInput.value = options.hash.trim();
-    updateCounter();
-    form.requestSubmit();
-  }
+  initOdometers();
+  initScrollEffects();
+  initReveal();
+  initPointerEffects();
+  initRouting();
+  enterView(view, readUrlOptions());
+  document.fonts?.ready.then(moveNavIndicator);
 }
 
 start();

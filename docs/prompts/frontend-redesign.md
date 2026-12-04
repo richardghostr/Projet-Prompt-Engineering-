@@ -1396,6 +1396,12 @@ do all
 you can do better take your time
 ```
 
+## Prompt 6 — motion v2
+
+```text
+you can do better , put verry go animation and unique transition to give better visual , take your time , the  goal is to have a very good frontend . check the ux design on the web , i trust in you
+```
+
 ## Deviations from the prompt (what was done differently, and why)
 
 - **Section 16.B** asked for the complete files in the answer. They were written directly into the
